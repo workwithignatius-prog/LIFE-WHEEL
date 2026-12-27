@@ -10,6 +10,7 @@ const marks = { health: 2, money: 5, work: 6, family: 7, friends: 8, love: 4, fu
 
 function backend() {
   const grid = [];
+  let columns = 26;
   // Like a real sheet: a leading apostrophe is swallowed, a leading = would become a formula.
   const cell = (v) => {
     if (typeof v !== 'string') return v;
@@ -19,8 +20,11 @@ function backend() {
   const sheet = {
     getLastRow: () => grid.length,
     setFrozenRows() {},
+    getMaxColumns: () => columns,
+    insertColumnsAfter: (_, n) => { columns += n; },
     appendRow: (r) => grid.push([...r].map(cell)),
     getRange: (r, c, nr = 1, nc = 1) => {
+      assert.ok(c + nc - 1 <= columns, 'past the edge of the sheet');
       const range = {
         getValues: () => grid.slice(r - 1, r - 1 + nr).map((x) => x.slice(c - 1, c - 1 + nc)),
         setValues: (rows) => { [...rows].forEach((x, i) => { grid[r - 1 + i] = [...x].map(cell); }); return range; },
@@ -82,4 +86,23 @@ test('formulas stay text, also when the row is rewritten', () => {
   b.post({ type: 'promise', focus: 'fun', promise: '+1' }); // the fake sheet asserts on every write
   b.post({ type: 'promise', focus: 'fun', promise: '' });
   assert.equal(b.row().Name, '=IMPORTXML("x")');
+});
+test('contact details, the four taps and the reason land in their own columns', () => {
+  const b = backend();
+  const who = { name: 'Meena', email: 'Meena@Example.com', phone: '+919876543210', optIn: true };
+  b.post({ type: 'start', ...who });
+  b.post({ type: 'complete', ...who, marks, focus: 'health', about: { stage: 'job', bond: 'parent', place: 'away', load: 'fun' } });
+  b.post({ type: 'promise', focus: 'health', reason: 'Thookam sariyaa illa', promise: '' });
+  b.post({ type: 'promise', focus: 'health', promise: 'P' });
+  const r = b.row();
+  assert.deepEqual([r.Email, r.Mobile, r['Updates OK'], r.Does, r.Relationship, r.Lives, r['On their mind'], r.Reason, r.Promise, r.Total],
+    ['meena@example.com', '+919876543210', 'yes', 'Job', 'Has children', 'Away from family', 'Hobby', 'Thookam sariyaa illa', 'P', 44]);
+});
+test('a bad phone is refused, and made-up answers are not stored', () => {
+  const b = backend();
+  assert.equal(b.post({ type: 'start', phone: '12' }).error, 'bad phone');
+  assert.equal(b.post({ type: 'start', phone: '=1+1' }).error, 'bad phone');
+  b.post({ type: 'complete', marks, about: { stage: '=X', bond: 'zzz', load: 'nope' } });
+  const r = b.row();
+  assert.deepEqual([r.Does, r.Relationship, r['On their mind']], ['', '', '']);
 });
