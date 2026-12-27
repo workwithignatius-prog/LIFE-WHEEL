@@ -1,0 +1,85 @@
+// Runs Code.gs in a sandbox with stand-ins for the Google services.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import vm from 'node:vm';
+
+const CODE = readFileSync(new URL('../google-apps-script/Code.gs', import.meta.url), 'utf8');
+const ID = '123e4567-e89b-42d3-a456-426614174000';
+const marks = { health: 2, money: 5, work: 6, family: 7, friends: 8, love: 4, fun: 3, mind: 9 };
+
+function backend() {
+  const grid = [];
+  // Like a real sheet: a leading apostrophe is swallowed, a leading = would become a formula.
+  const cell = (v) => {
+    if (typeof v !== 'string') return v;
+    assert.ok(!/^[=+\-@]/.test(v), `formula reached the sheet: ${v}`);
+    return v.replace(/^'/, '');
+  };
+  const sheet = {
+    getLastRow: () => grid.length,
+    setFrozenRows() {},
+    appendRow: (r) => grid.push([...r].map(cell)),
+    getRange: (r, c, nr = 1, nc = 1) => {
+      const range = {
+        getValues: () => grid.slice(r - 1, r - 1 + nr).map((x) => x.slice(c - 1, c - 1 + nc)),
+        setValues: (rows) => { [...rows].forEach((x, i) => { grid[r - 1 + i] = [...x].map(cell); }); return range; },
+        setFontWeight: () => range,
+        createTextFinder: (id) => ({ matchEntireCell: () => ({ findNext: () => {
+          const i = grid.findIndex((x, k) => k >= r - 1 && x[0] === id);
+          return i < 0 ? null : { getRow: () => i + 1 };
+        } }) }),
+      };
+      return range;
+    },
+  };
+  const ctx = vm.createContext({
+    LockService: { getScriptLock: () => ({ waitLock() {}, releaseLock() {} }) },
+    SpreadsheetApp: { getActiveSpreadsheet: () => ({ getSheetByName: () => sheet }) },
+    ContentService: { MimeType: {}, createTextOutput: (s) => ({ setMimeType: () => JSON.parse(s) }) },
+  });
+  vm.runInContext(CODE, ctx);
+  const post = (d) => ctx.doPost({ postData: { contents: JSON.stringify({ id: ID, ...d }) } });
+  const row = () => Object.fromEntries(grid[0].map((h, i) => [h, grid[1]?.[i]]));
+  return { grid, post, row };
+}
+
+test('start, complete and promise fill one row', () => {
+  const b = backend();
+  assert.ok(b.post({ type: 'start', name: 'Meena', email: '', source: 'reel28', attempt: 1 }).ok);
+  assert.equal(b.row().Status, 'in progress');
+  assert.ok(b.post({ type: 'complete', name: 'Meena', email: '', marks, focus: 'health', source: 'reel28', attempt: 1 }).ok);
+  assert.ok(b.post({ type: 'promise', focus: 'health', promise: 'Dhinam 15 nimisham nadappen' }).ok);
+  assert.equal(b.grid.length, 2);
+  const r = b.row();
+  assert.deepEqual([r.Status, r.Health, r.Manasu, r.Total, r.Focus, r.Promise, r.Source], ['complete', 2, 9, 44, 'Health', 'Dhinam 15 nimisham nadappen', 'reel28']);
+});
+test('messages in the wrong order lose nothing', () => {
+  const b = backend();
+  b.post({ type: 'promise', focus: 'fun', promise: 'P' });
+  b.post({ type: 'complete', name: 'M', marks, focus: null });
+  b.post({ type: 'start', name: 'M' });
+  const r = b.row();
+  assert.deepEqual([b.grid.length, r.Status, r.Focus, r.Promise, r.Name], [2, 'complete', 'Hobby', 'P', 'M']);
+});
+test('settling a tie does not wipe a promise', () => {
+  const b = backend();
+  b.post({ type: 'promise', focus: 'fun', promise: 'P' });
+  b.post({ type: 'promise', focus: 'fun', promise: '' });
+  assert.equal(b.row().Promise, 'P');
+});
+test('bad marks, ids, types and emails are refused', () => {
+  const b = backend();
+  for (const bad of [0, 11, 5.5, '5', undefined]) assert.equal(b.post({ type: 'complete', marks: { ...marks, love: bad } }).error, 'bad marks');
+  assert.equal(b.post({ type: 'start', id: 'x' }).error, 'bad id');
+  assert.equal(b.post({ type: 'other' }).error, 'bad type');
+  assert.equal(b.post({ type: 'start', email: 'nope' }).error, 'bad email');
+  assert.equal(b.grid.length, 0);
+});
+test('formulas stay text, also when the row is rewritten', () => {
+  const b = backend();
+  b.post({ type: 'start', name: '=IMPORTXML("x")' });
+  b.post({ type: 'promise', focus: 'fun', promise: '+1' }); // the fake sheet asserts on every write
+  b.post({ type: 'promise', focus: 'fun', promise: '' });
+  assert.equal(b.row().Name, '=IMPORTXML("x")');
+});
