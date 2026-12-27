@@ -1,0 +1,12 @@
+{
+  "name": "life-wheel",
+  "version": "1.0.0",
+  "description": "Life Wheel: Unga 2027 Progress Card. Eight marks, one resolution.",
+  "type": "module",
+  "private": true,
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "start": "python3 -m http.server 4173 --directory public",
+    "test": "node --test test/*.test.js"
+  }
+}
