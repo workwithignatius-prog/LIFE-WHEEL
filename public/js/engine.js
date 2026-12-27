@@ -29,3 +29,40 @@ export function nextCheck(checkDate, today) {
   d.setUTCDate(d.getUTCDate() + 14);
   return d.toISOString().slice(0, 10);
 }
+
+// ───────────── The personal part ─────────────
+/** Does this entry apply to the person? No `when` means everyone. */
+export const fits = (entry, about) =>
+  Object.entries(entry.when || {}).every(([key, allowed]) => allowed.includes(about?.[key]));
+
+/** Start with what is on their mind. Manasu comes last, unless it is the thing on their mind. */
+export function orderFor(about, subjects) {
+  const ids = subjects.map((s) => s.id);
+  return ids.includes(about?.load) ? [about.load, ...ids.filter((id) => id !== about.load)] : ids;
+}
+
+export const questionFor = (id, about, questions) => questions[id].find((entry) => fits(entry, about)).q;
+
+export const reasonsFor = (id, about, reasons) => reasons[id].filter((entry) => fits(entry, about)).slice(0, 5);
+
+/** A small, steady number from the journey id, so a line does not change when the screen redraws. */
+const seed = (text) => [...text].reduce((n, ch) => (n * 31 + ch.charCodeAt(0)) >>> 0, 7);
+
+/** The line before a question. It answers the mark they just gave. */
+export function bridgeFor({ journeyId, step, order, marks }, bridges) {
+  if (step === 0) return { pair: bridges.first[0] };
+  const subject = order[step - 1];
+  const mark = marks[subject];
+  const lines = bridges[band(mark)];
+  return { pair: lines[(seed(journeyId) + step) % lines.length], subject, mark };
+}
+
+/** '98765 43210' → '+919876543210'. Other countries need +code. Returns null if it cannot be a mobile number. */
+export function normPhone(text) {
+  const raw = String(text ?? '').trim().replace(/[\s().-]/g, '').replace(/^00/, '+');
+  const indian = raw.match(/^(?:\+?91|0)?([6-9]\d{9})$/);
+  if (indian) return `+91${indian[1]}`;
+  return /^\+(?!91)[1-9]\d{7,14}$/.test(raw) ? raw : null;
+}
+
+export const validEmail = (text) => text.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(text);

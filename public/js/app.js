@@ -1,6 +1,7 @@
 import { CONFIG } from './config.js';
 import { COPY, localSubject } from './copy.js';
-import { evaluate, nextCheck } from './engine.js';
+import { bridgeFor, evaluate, nextCheck, normPhone, orderFor, questionFor, reasonsFor, validEmail } from './engine.js';
+import { ABOUT, BRIDGES, QUESTIONS, REASONS, REASON_BY_ID } from './questions.js';
 import { SUBJECTS } from './subjects.js';
 import { emptyWheel, esc, miniWheel, resultWheel, slicePath, storySVG, svgToPngBlob } from './wheel.js';
 
@@ -28,8 +29,9 @@ const store = {
 const profile = store.get(PROFILE_KEY) || {};
 const saveProfile = () => store.set(PROFILE_KEY, profile);
 
-// The current attempt: { id, name, step, marks, status, focus, promise, attempt, source, prev }
-// promise is { i: 0-2 } for a listed promise or { text } for their own.
+// The current attempt: { id, name, about, order, step, marks, status, focus, reason, signed, promise, attempt, source, prev }
+// promise is { r: reason id } for the one that fits their reason, { i: 0-2 } for a general one, or { text } for their own.
+// reason is '' when they chose not to say.
 let j = loadJourney();
 
 function loadJourney() {
@@ -37,6 +39,8 @@ function loadJourney() {
   if (!v?.id || !v.marks) return null;
   if (v.status === 'complete') {
     try { evaluate(v.marks, SUBJECTS); } catch { return null; }
+  } else if (!v.about) { // begun before the personal questions existed
+    return v.prev ? { ...v.prev, status: 'complete', step: 7, prev: null } : null;
   }
   return v;
 }
@@ -73,12 +77,12 @@ function decodeShare(code) {
   const { tied } = evaluate(marks, SUBJECTS); // throws on bad marks
   if (!tied.includes(d.f)) throw new Error('bad focus');
   const p = d.p;
-  const promise = Number.isInteger(p) && p >= 0 && p < 3 ? { i: p } : typeof p === 'string' && p ? { text: p.slice(0, PROMISE_MAX) } : null;
+  const promise = REASON_BY_ID[p?.r] ? { r: p.r } : Number.isInteger(p) && p >= 0 && p < 3 ? { i: p } : typeof p === 'string' && p ? { text: p.slice(0, PROMISE_MAX) } : null;
   return { name: String(d.n || '').slice(0, 40) || '-', marks, focus: d.f, promise };
 }
 
 const resultLink = () => `${BASE}#r=${encodeShare({
-  n: j.name, m: SUBJECTS.map((s) => j.marks[s.id]), f: j.focus, p: j.promise ? j.promise.i ?? j.promise.text : null,
+  n: j.name, m: SUBJECTS.map((s) => j.marks[s.id]), f: j.focus, p: j.promise ? j.promise.i ?? j.promise.text ?? { r: j.promise.r } : null,
 })}`;
 
 // ───────────── Language ─────────────
@@ -86,6 +90,8 @@ let lang = COPY[profile.lang] ? profile.lang : CONFIG.defaultLang;
 let t = COPY[lang];
 let subjects = [];
 const sub = (id) => subjects.find((s) => s.id === id);
+/** The text of a [Tanglish, English] pair. */
+const say = (pair) => pair[lang === 'en' ? 1 : 0];
 
 function setLang(next) {
   lang = next;
@@ -93,7 +99,7 @@ function setLang(next) {
   subjects = SUBJECTS.map((s) => localSubject(s, lang));
   document.documentElement.lang = lang;
   const btn = document.getElementById('lang');
-  btn.textContent = t.switchTo;
+  btn.querySelector('span').textContent = t.switchTo;
   btn.lang = lang === 'en' ? 'ta-Latn' : 'en';
 }
 
@@ -149,10 +155,10 @@ function landing() {
   });
 }
 
-// ───────────── 2 Name ─────────────
+// ───────────── 2 Name, email, mobile ─────────────
 let draft = null;
 function nameScreen() {
-  draft = { name: profile.name || '', consent: !!profile.consent };
+  draft = { name: profile.name || '', email: profile.email || '', phone: profile.phone || '', consent: false, optIn: !!profile.optIn };
   render(() => `
     <section class="screen">
       <h2>${keep(t.nameTitle)}</h2>
@@ -160,7 +166,14 @@ function nameScreen() {
         <label class="field"><span>${t.nameField}</span>
           <input name="name" autocomplete="given-name" maxlength="40" required value="${esc(draft.name)}">
         </label>
+        <label class="field"><span>${t.emailField}</span>
+          <input name="email" type="email" inputmode="email" autocomplete="email" maxlength="254" required placeholder="name@gmail.com" value="${esc(draft.email)}">
+        </label>
+        <label class="field"><span>${t.phoneField}</span>
+          <input name="phone" type="tel" inputmode="tel" autocomplete="tel" maxlength="22" required placeholder="98765 43210" value="${esc(draft.phone)}">
+        </label>
         <label class="check"><input type="checkbox" name="consent" required${draft.consent ? ' checked' : ''}><span>${t.consent}</span></label>
+        <label class="check"><input type="checkbox" name="optIn"${draft.optIn ? ' checked' : ''}><span>${t.optIn}</span></label>
         <p><a class="small-link" href="privacy.html" target="_blank" rel="noopener">${t.privacyLink}</a></p>
         <p class="error" id="form-error" role="alert"></p>
         <button class="btn btn-main">${t.start}</button>
@@ -168,50 +181,116 @@ function nameScreen() {
       </form>
     </section>`, () => {
     const form = document.getElementById('name-form');
-    form.addEventListener('input', () => { draft = { name: form.elements.name.value, consent: form.elements.consent.checked }; });
+    const f = form.elements;
+    form.addEventListener('input', () => {
+      draft = { name: f.name.value, email: f.email.value, phone: f.phone.value, consent: f.consent.checked, optIn: f.optIn.checked };
+    });
     form.addEventListener('submit', (e) => {
       e.preventDefault();
       const name = draft.name.replace(/\s+/g, ' ').trim();
-      const err = document.getElementById('form-error');
-      if (!name) { err.textContent = t.needName; form.elements.name.focus(); return; }
-      if (!draft.consent) { err.textContent = t.needConsent; form.elements.consent.focus(); return; }
-      Object.assign(profile, { name, consent: true });
+      const email = draft.email.trim().toLowerCase();
+      const phone = normPhone(draft.phone);
+      const fail = (field, msg) => {
+        document.getElementById('form-error').textContent = msg;
+        form.querySelectorAll('[aria-invalid]').forEach((x) => x.removeAttribute('aria-invalid'));
+        f[field].setAttribute('aria-invalid', 'true');
+        f[field].focus();
+      };
+      if (!name) return fail('name', t.needName);
+      if (!validEmail(email)) return fail('email', t.needEmail);
+      if (!phone) return fail('phone', t.needPhone);
+      if (!draft.consent) return fail('consent', t.needConsent);
+      Object.assign(profile, { name, email, phone, optIn: draft.optIn });
       saveProfile();
       begin(name);
     });
   });
 }
 
+/** Contact details go to the Sheet only: never into the result link or the image. */
+const contact = () => ({ name: j.name, email: profile.email || '', phone: profile.phone || '', optIn: !!profile.optIn });
+
 function begin(name) {
-  // Keep the last finished card, so the new marks can be compared with it.
-  const last = j?.status === 'complete'
-    ? { id: j.id, name: j.name, marks: j.marks, focus: j.focus, promise: j.promise, attempt: j.attempt }
-    : j?.prev || null;
-  j = {
-    id: newId(), name, step: 0, marks: {}, status: 'in_progress', focus: null, promise: null,
-    attempt: (last?.attempt || 0) + 1, source: source || 'direct', prev: last,
-  };
+  if (j?.status === 'in_progress' && !Object.keys(j.marks).length) {
+    j.name = name; // came back to fix the form: same attempt
+  } else {
+    // Keep the last finished card, so the new marks can be compared with it.
+    const last = j?.status === 'complete' ? { ...j, prev: null } : j?.prev || null;
+    j = {
+      id: newId(), name, about: {}, order: null, step: 0, marks: {}, status: 'in_progress', focus: null, promise: null,
+      attempt: (last?.attempt || 0) + 1, source: source || 'direct', prev: last,
+    };
+  }
   persistLocal();
-  toSheet({ type: 'start', id: j.id, name, email: '', optIn: false, consent: true, attempt: j.attempt, source: j.source });
-  question();
+  toSheet({ type: 'start', id: j.id, ...contact(), consent: true, attempt: j.attempt, source: j.source });
+  about(0);
 }
 
-// ───────────── 3 Eight subjects ─────────────
-function question() {
+// ───────────── 3 Four taps about them ─────────────
+function about(i) {
+  const a = ABOUT[i];
   let locked = false;
   render(() => {
-    const s = subjects[j.step];
-    const mark = j.marks[s.id];
+    const options = a.options
+      ? a.options.map((o) => ({ ...o, label: say(o.text) }))
+      : subjects.map((s) => ({ id: s.id, icon: s.icon, label: s.name }));
+    return `
+    <section class="screen about">
+      <p class="label">${t.aboutLabel} <span class="dots" role="img" aria-label="${i + 1} / ${ABOUT.length}">${ABOUT.map((_, k) => `<i${k <= i ? ' class="on"' : ''}></i>`).join('')}</span></p>
+      ${i === 0 ? `<p class="lede">${keep(esc(t.aboutHello(j.name)))}</p>` : ''}
+      <h2>${keep(say(a.q))}</h2>
+      <div class="options${a.options ? '' : ' two'}">
+        ${options.map((o) => `<button type="button" class="choice" data-about="${o.id}" aria-pressed="${j.about[a.id] === o.id}"><span aria-hidden="true">${o.icon}</span> ${o.label}</button>`).join('')}
+      </div>
+      ${btn('aboutBack', t.back, 'btn-text')}
+    </section>`;
+  }, () => {
+    aboutAt = i;
+    stage.querySelector('.options').addEventListener('click', (e) => {
+      const b = e.target.closest('[data-about]');
+      if (!b || locked) return;
+      locked = true;
+      j.about[a.id] = b.dataset.about;
+      stage.querySelectorAll('[data-about]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+      const done = i === ABOUT.length - 1;
+      if (done) {
+        j.order = orderFor(j.about, SUBJECTS);
+        j.step = 0;
+      }
+      persistLocal();
+      later(() => (done ? question() : about(i + 1)), 250);
+    });
+  });
+}
+let aboutAt = 0;
+
+function resume() {
+  const missing = ABOUT.findIndex((a) => !j.about[a.id]);
+  if (missing >= 0 || !j.order) about(Math.max(missing, 0));
+  else question();
+}
+
+// ───────────── 4 Eight subjects, in their order and in their words ─────────────
+function question() {
+  let locked = false;
+  const id = j.order[j.step];
+  const wheelAt = SUBJECTS.findIndex((s) => s.id === id);
+  const bridge = bridgeFor({ journeyId: j.id, step: j.step, order: j.order, marks: j.marks }, BRIDGES);
+  render(() => {
+    const s = sub(id);
+    const mark = j.marks[id];
+    const line = j.step === 4 ? t.halfway
+      : say(bridge.pair).replace('{s}', bridge.subject ? sub(bridge.subject).name : '').replace('{m}', bridge.mark);
     return `
     <section class="screen question">
       <div class="progress"><span class="count">${j.step + 1} / ${SUBJECTS.length}</span>${miniWheel(SUBJECTS, j.marks)}</div>
-      ${j.step === 4 ? `<p class="halfway">${t.halfway}</p>` : ''}
+      <p class="bridge">${keep(line)}</p>
       <p class="subject"><span aria-hidden="true">${s.icon}</span> ${s.name}</p>
-      <h2>${keep(s.q)}</h2>
+      <h2>${keep(say(questionFor(id, j.about, QUESTIONS)))}</h2>
       <div class="marks" role="group" aria-label="${t.pickMark}">
         ${Array.from({ length: 10 }, (_, i) => `<button type="button" data-mark="${i + 1}" aria-pressed="${mark === i + 1}">${i + 1}</button>`).join('')}
       </div>
-      <div class="ends"><span><b>1</b> ${s.one}</span><span><b>10</b> ${s.ten}</span></div>
+      <div class="ends"><span><b>1</b> ${t.markLow}</span><span><b>10</b> ${t.markHigh}</span></div>
       ${btn('prev', t.back, 'btn-text')}
     </section>`;
   }, () => {
@@ -219,18 +298,57 @@ function question() {
       const b = e.target.closest('[data-mark]');
       if (!b || locked) return;
       locked = true;
-      const i = j.step;
-      const s = SUBJECTS[i];
       const mark = Number(b.dataset.mark);
-      j.marks[s.id] = mark;
+      j.marks[id] = mark;
       stage.querySelectorAll('[data-mark]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
-      stage.querySelector(`.mini [data-s="${s.id}"]`).setAttribute('d', slicePath(i, mark));
-      const last = i === SUBJECTS.length - 1;
-      if (!last) j.step = i + 1;
+      stage.querySelector(`.mini [data-s="${id}"]`).setAttribute('d', slicePath(wheelAt, mark));
+      const last = j.step === SUBJECTS.length - 1;
+      if (last) finish();
+      else j.step += 1;
       persistLocal();
-      later(() => (last ? signing() : question()), 350);
+      later(() => (last ? openCard() : question()), 350);
     });
   });
+}
+
+/** All eight marks are in. Save them now, in case the person leaves before the last taps. */
+function finish() {
+  const r = evaluate(j.marks, SUBJECTS);
+  j.status = 'complete';
+  j.focus = r.focus;
+  toSheet({
+    type: 'complete', id: j.id, ...contact(), about: j.about, marks: j.marks,
+    total: r.total, focus: r.focus, attempt: j.attempt, source: j.source,
+  });
+}
+
+/** The next thing a finished person should see: tie, reason, signing or the card. */
+function openCard() {
+  const r = evaluate(j.marks, SUBJECTS);
+  if (!j.focus) return tie(r.tied);
+  if (j.about && j.reason === undefined && r.lowest < 8) return why();
+  if (j.about && !j.signed) return signing();
+  return result();
+}
+
+// ───────────── 5 What is holding them back ─────────────
+function why() {
+  render(() => `
+    <section class="screen">
+      <p class="subject"><span aria-hidden="true">${byId[j.focus].icon}</span> ${sub(j.focus).name} <b class="pen">${j.marks[j.focus]}/10</b></p>
+      <h2>${keep(t.whyTitle)}</h2>
+      <div class="options">
+        ${reasonsFor(j.focus, j.about, REASONS).map((x) => `<button type="button" class="choice" data-why="${x.id}">${keep(say(x.r))}</button>`).join('')}
+      </div>
+      ${btn('noWhy', t.whySkip, 'btn-text')}
+    </section>`);
+}
+
+function because(reason) {
+  j.reason = reason;
+  persistLocal();
+  toSheet({ type: 'promise', id: j.id, focus: j.focus, reason: reason ? REASON_BY_ID[reason].r[0] : '', promise: '' });
+  openCard();
 }
 
 document.addEventListener('keydown', (e) => {
@@ -244,16 +362,10 @@ document.addEventListener('keydown', (e) => {
   all[next]?.focus();
 });
 
-// ───────────── 4 Card being signed ─────────────
+// ───────────── 6 Card being signed ─────────────
 function signing() {
-  const r = evaluate(j.marks, SUBJECTS);
-  j.status = 'complete';
-  j.focus = r.focus;
+  j.signed = true;
   persistLocal();
-  toSheet({
-    type: 'complete', id: j.id, name: j.name, email: '', optIn: false, marks: j.marks,
-    total: r.total, focus: r.focus, attempt: j.attempt, source: j.source,
-  });
   render(() => `
     <section class="screen signing">
       <div class="sign-card" aria-hidden="true"><i></i><i></i><i></i><svg viewBox="0 0 200 60"><path pathLength="1" d="M10 42c18-34 28-34 26-8s14 6 22-6 12 14 24 2 10-26 18-10 8 20 24 6 22 8 62-6"/></svg></div>
@@ -277,10 +389,12 @@ function tie(tied) {
     </section>`);
 }
 
-// ───────────── 5 Result ─────────────
+// ───────────── 7 Result ─────────────
 /** The promise in the language on screen. The Sheet always gets the Tanglish text. */
 function promiseOf(view, s) {
   if (!view.promise) return null;
+  const fit = REASON_BY_ID[view.promise.r];
+  if (fit) return { text: say(fit.p), step: say(fit.s) };
   return view.promise.text ? { text: view.promise.text, step: t.ownStep } : s.promises[view.promise.i];
 }
 
@@ -328,10 +442,10 @@ function compare(prev) {
 
 function result() {
   const r = evaluate(j.marks, SUBJECTS);
-  if (!j.focus) return tie(r.tied);
   render(() => `
     <section class="screen result">
       ${answer(j, r)}
+      ${j.reason ? `<p class="because">${t.youSaid} <b class="pen">${keep(say(REASON_BY_ID[j.reason].r))}</b></p>` : ''}
       ${j.prev ? compare(j.prev) : ''}
       ${resultWheel(subjects, j.marks, j.focus, { prev: j.prev?.marks, title: t.wheelTitle })}
       ${j.prev ? `<p class="soft">- - - ${t.compareKey}</p>` : ''}
@@ -348,7 +462,7 @@ function result() {
   });
 }
 
-// ───────────── 6 Promise ─────────────
+// ───────────── 8 Promise ─────────────
 let writing = false;
 const checkDay = () => {
   const now = new Date();
@@ -383,10 +497,13 @@ function calendarUrl(day) {
 function drawPromise() {
   const s = sub(j.focus);
   const own = j.promise?.text;
+  const fit = REASON_BY_ID[j.reason];
+  const general = s.promises.slice(0, fit ? 2 : 3);
   document.getElementById('promise').innerHTML = `
     <h3>${t.promiseTitle}</h3>
     <div class="promises">
-      ${s.promises.map((p, i) => `<button type="button" class="choice" data-promise="${i}" aria-pressed="${j.promise?.i === i}">${p.text}</button>`).join('')}
+      ${fit ? `<button type="button" class="choice for-you" data-promise="r" aria-pressed="${!!j.promise?.r}"><small>${t.forYou}</small>${keep(say(fit.p))}</button>` : ''}
+      ${general.map((p, i) => `<button type="button" class="choice" data-promise="${i}" aria-pressed="${j.promise?.i === i}">${keep(p.text)}</button>`).join('')}
       <button type="button" class="choice" data-act="write" aria-pressed="${!!own}" aria-expanded="${writing}">✏️ ${t.own}</button>
     </div>
     ${writing ? `<form id="own-form" class="own"><label class="field"><span>${t.ownHint}</span>
@@ -405,14 +522,14 @@ function drawPromise() {
 function choose(promise) {
   j.promise = promise;
   persistLocal();
-  toSheet({ type: 'promise', id: j.id, focus: j.focus, promise: promise.text || byId[j.focus].promises[promise.i].text });
+  toSheet({ type: 'promise', id: j.id, focus: j.focus, promise: promise.text || (promise.r ? REASON_BY_ID[promise.r].p[0] : byId[j.focus].promises[promise.i].text) });
   drawPromise();
   drawShare();
   prepareStory();
   document.querySelector('.commit').scrollIntoView({ block: 'center', behavior: reduceMotion ? 'auto' : 'smooth' });
 }
 
-// ───────────── 7 Share ─────────────
+// ───────────── 9 Share ─────────────
 let mode = 'resolution';
 let story = null; // { key, ready: Promise, file, url }
 
@@ -564,16 +681,18 @@ const actions = {
   home: landing,
   leave: () => { history.replaceState(null, '', BASE); landing(); },
   new: nameScreen,
-  resume: question,
+  resume,
+  aboutBack: () => (aboutAt ? about(aboutAt - 1) : nameScreen()),
+  noWhy: () => because(''),
   view: () => {
     if (j.status !== 'complete') { // leave the unfinished attempt and go back to the finished card
       j = { ...j.prev, status: 'complete', step: 7, source: j.source, prev: null };
       persistLocal();
     }
-    result();
+    openCard();
   },
   prev: () => {
-    if (j.step === 0) return nameScreen();
+    if (j.step === 0) return about(ABOUT.length - 1);
     j.step -= 1;
     persistLocal();
     question();
@@ -600,13 +719,14 @@ stage.addEventListener('click', (e) => {
   const b = e.target.closest('button');
   if (!b) return;
   if (b.dataset.act) actions[b.dataset.act]();
-  else if (b.dataset.promise) { writing = false; choose({ i: Number(b.dataset.promise) }); }
+  else if (b.dataset.promise) { writing = false; choose(b.dataset.promise === 'r' ? { r: j.reason } : { i: Number(b.dataset.promise) }); }
+  else if (b.dataset.why) because(b.dataset.why);
   else if (b.dataset.mode) { mode = b.dataset.mode; drawShare(); prepareStory(); }
   else if (b.dataset.tie) {
     j.focus = b.dataset.tie;
     persistLocal();
     toSheet({ type: 'promise', id: j.id, focus: j.focus, promise: '' });
-    result();
+    openCard();
   }
 });
 
