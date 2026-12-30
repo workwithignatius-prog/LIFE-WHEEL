@@ -56,7 +56,7 @@ function toSheet(payload) {
     mode: 'no-cors',
     keepalive: true,
     headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-    body: JSON.stringify({ ...payload, page: BASE }),
+    body: JSON.stringify({ ...payload, lang: lang === 'en' ? 'en' : 'ta', page: BASE }),
   }).catch(() => {});
 }
 
@@ -211,6 +211,19 @@ function nameScreen() {
   });
 }
 
+/** What the result page shows, for the Sheet. In Tanglish, like the rest of the Sheet. */
+function outcome() {
+  if (!j.focus) return {};
+  const p = readingFor(j.about, j.marks, j.focus);
+  return { resultType: p?.type || '', strength: p?.strong || '', link: resultLink() };
+}
+
+/** The question each person saw for a subject, as [Tanglish, English]. */
+function questionPair(id) {
+  const like = LIKE_BY_ID[j.about.likes?.[0]];
+  return questionFor(id, j.about, QUESTIONS).map((q, i) => capital(q.replace('{like}', like ? like.word[i] : '')));
+}
+
 /** Contact details go to the Sheet only: never into the result link or the image. */
 const contact = () => ({ name: j.name, email: profile.email || '', phone: profile.phone || '', optIn: !!profile.optIn });
 
@@ -340,7 +353,7 @@ function question() {
       <div class="live-box">${liveWheel(SUBJECTS, j.marks, id)}</div>
       <p class="bridge">${keep(line)}</p>
       <p class="subject"><span aria-hidden="true">${s.icon}</span> ${s.name}</p>
-      <h2>${keep(capital(say(questionFor(id, j.about, QUESTIONS)).replace('{like}', LIKE_BY_ID[j.about.likes?.[0]] ? say(LIKE_BY_ID[j.about.likes[0]].word) : '')))}</h2>
+      <h2>${keep(say(questionPair(id)))}</h2>
       <div class="marks" role="group" aria-label="${t.pickMark}">
         ${Array.from({ length: 10 }, (_, i) => `<button type="button" data-mark="${i + 1}" aria-pressed="${mark === i + 1}">${i + 1}</button>`).join('')}
       </div>
@@ -376,6 +389,7 @@ function finish() {
   toSheet({
     type: 'complete', id: j.id, ...contact(), about: j.about, marks: j.marks,
     total: r.total, focus: r.focus, attempt: j.attempt, source: j.source,
+    questions: j.order.map((id) => `${byId[id].name}: ${questionPair(id)[0]}`).join(' | '), ...outcome(),
   });
 }
 
@@ -404,7 +418,7 @@ function why() {
 function because(reason) {
   j.reason = reason;
   persistLocal();
-  toSheet({ type: 'promise', id: j.id, focus: j.focus, reason: reason ? REASON_BY_ID[reason].r[0] : '', promise: '' });
+  toSheet({ type: 'promise', id: j.id, focus: j.focus, ...outcome(), reason: reason ? REASON_BY_ID[reason].r[0] : '', promise: '' });
   openCard();
 }
 
@@ -609,9 +623,12 @@ function drawPromise() {
 }
 
 function choose(promise) {
+  const pick = (x) => ({ text: x.p[0], step: x.s[0] });
+  const chosen = promise.text ? { text: promise.text, step: COPY['ta-Latn'].ownStep }
+    : promise.r ? pick(REASON_BY_ID[promise.r]) : promise.l ? pick(likeFor(j.focus)) : byId[j.focus].promises[promise.i];
   j.promise = promise;
   persistLocal();
-  toSheet({ type: 'promise', id: j.id, focus: j.focus, promise: promise.text || (promise.r ? REASON_BY_ID[promise.r].p[0] : promise.l ? likeFor(j.focus).p[0] : byId[j.focus].promises[promise.i].text) });
+  toSheet({ type: 'promise', id: j.id, focus: j.focus, ...outcome(), promise: chosen.text, step: chosen.step });
   drawPromise();
   drawShare();
   prepareStory();
@@ -816,7 +833,7 @@ stage.addEventListener('click', (e) => {
   else if (b.dataset.tie) {
     j.focus = b.dataset.tie;
     persistLocal();
-    toSheet({ type: 'promise', id: j.id, focus: j.focus, promise: '' });
+    toSheet({ type: 'promise', id: j.id, focus: j.focus, ...outcome(), promise: '' });
     openCard();
   }
 });
