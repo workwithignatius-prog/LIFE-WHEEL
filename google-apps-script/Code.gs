@@ -2,13 +2,29 @@
 
 const SHEET_NAME = 'Submissions';
 const HEADERS = [
-  'Journey ID', 'Started at', 'Completed at', 'Status', 'Name', 'Email', 'Email opt-in',
+  'Journey ID', 'Started at', 'Completed at', 'Status', 'Name', 'Email', 'Mobile', 'Updates OK',
   'Health', 'Kaasu', 'Velai', 'Family', 'Friends', 'Love', 'Hobby', 'Manasu',
-  'Total', 'Focus', 'Promise', 'Attempt', 'Source', 'Site',
+  'Total', 'Focus', 'Result type', 'Strength', 'Reason', 'Promise', 'First step', 'Result link',
+  'Does', 'Relationship', 'Lives', 'Days', 'Recharges by', 'Enjoys', 'On their mind', 'Questions asked', 'Language',
+  'Attempt', 'Source', 'Site',
 ];
+const COL = {};
+HEADERS.forEach((h, i) => { COL[h] = i; });
+// Everything a visitor can type or send as text. These cells are cleaned on every write.
+const TEXT = ['Name', 'Email', 'Mobile', 'Result type', 'Reason', 'Promise', 'First step', 'Result link', 'Questions asked', 'Source', 'Site'];
+// Result links are only saved when they point to this app.
+const OWN_LINK = /^https:\/\/(workwithignatius-prog\.github\.io|([\w-]+\.)?itsigni\.com)\/[\w\/-]*#r=[\w-]+$/;
+const ABOUT = {
+  stage: ['Does', { student: 'Studying', job: 'Job', biz: 'Business', search: 'Looking for work', home: 'Home' }],
+  bond: ['Relationship', { single: 'Single', love: 'In a relationship', married: 'Married', parent: 'Has children', na: 'Not said' }],
+  place: ['Lives', { with: 'With family', away: 'Away from family' }],
+  day: ['Days', { rush: 'Always rushing', steady: 'Balanced', night: 'Night owl', slow: 'Free but bored' }],
+  recharge: ['Recharges by', { people: 'Talking to people', alone: 'Being alone', out: 'Going out' }],
+};
 // Subject ids in column order, starting at the 'Health' column.
 const SUBJECT_IDS = ['health', 'money', 'work', 'family', 'friends', 'love', 'fun', 'mind'];
-const FIRST_MARK = 7;
+const LIKES = ['music', 'movies', 'sports', 'travel', 'cooking', 'books', 'gaming', 'content', 'art', 'dance', 'faith', 'tech', 'none'];
+const FIRST_MARK = COL.Health;
 
 function doPost(e) {
   let d;
@@ -32,14 +48,16 @@ function doGet() {
 function saveRow(d, id) {
   const email = clean(d.email, 254).toLowerCase();
   if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) return { ok: false, error: 'bad email' };
+  const phone = clean(d.phone, 17).replace(/^'/, '');
+  if (phone && !/^\+[1-9]\d{7,14}$/.test(phone)) return { ok: false, error: 'bad phone' };
 
   let marks = null;
   if (d.type === 'complete') {
     marks = SUBJECT_IDS.map((s) => (d.marks || {})[s]);
     if (!marks.every((m) => Number.isInteger(m) && m >= 1 && m <= 10)) return { ok: false, error: 'bad marks' };
   }
-  const focusAt = SUBJECT_IDS.indexOf(d.focus);
-  const focus = focusAt < 0 ? '' : HEADERS[FIRST_MARK + focusAt];
+  const subjectName = (s) => (SUBJECT_IDS.indexOf(s) < 0 ? '' : HEADERS[FIRST_MARK + SUBJECT_IDS.indexOf(s)]);
+  const focus = subjectName(d.focus);
 
   const lock = LockService.getScriptLock();
   lock.waitLock(20000);
@@ -53,26 +71,39 @@ function saveRow(d, id) {
     row[0] = id;
     row[1] = row[1] || now;
     row[3] = row[3] || 'in progress';
-    row[20] = clean(d.page, 200);
+    row[COL.Site] = clean(d.page, 200);
 
     if (d.type !== 'promise') {
-      row[4] = clean(d.name, 40);
-      row[5] = email;
-      row[6] = email && d.optIn ? 'yes' : 'no';
-      row[18] = Math.min(Math.max(Math.floor(Number(d.attempt)) || 1, 1), 999);
-      row[19] = clean(d.source, 30);
+      row[COL.Name] = clean(d.name, 40);
+      row[COL.Email] = email || row[COL.Email];
+      row[COL.Mobile] = phone || row[COL.Mobile];
+      row[COL['Updates OK']] = d.optIn === true ? 'yes' : 'no';
+      row[COL.Attempt] = Math.min(Math.max(Math.floor(Number(d.attempt)) || 1, 1), 999);
+      row[COL.Source] = clean(d.source, 30);
+    }
+    if (d.about && typeof d.about === 'object') {
+      Object.keys(ABOUT).forEach((k) => { row[COL[ABOUT[k][0]]] = ABOUT[k][1][d.about[k]] || ''; });
+      row[COL.Enjoys] = LIKES.filter((x) => [].concat(d.about.likes || []).indexOf(x) >= 0).join(', ');
+      row[COL['On their mind']] = subjectName(d.about.load);
     }
     if (marks) {
       row[2] = now;
       row[3] = 'complete';
       marks.forEach((m, i) => { row[FIRST_MARK + i] = m; });
-      row[15] = marks.reduce((a, b) => a + b, 0);
+      row[COL.Total] = marks.reduce((a, b) => a + b, 0);
     }
-    if (focus) row[16] = focus;
-    if (d.type === 'promise' && d.promise) row[17] = clean(d.promise, 80);
+    if (focus) row[COL.Focus] = focus;
+    if (d.resultType) row[COL['Result type']] = clean(d.resultType, 60);
+    if (d.type !== 'start' && d.strength !== undefined) row[COL.Strength] = subjectName(d.strength);
+    if (d.step) row[COL['First step']] = clean(d.step, 120);
+    if (OWN_LINK.test(String(d.link || ''))) row[COL['Result link']] = clean(d.link, 1500);
+    if (d.questions) row[COL['Questions asked']] = clean(d.questions, 900);
+    if (d.lang === 'ta' || d.lang === 'en') row[COL.Language] = d.lang === 'en' ? 'English' : 'Tanglish';
+    if (d.type === 'promise' && d.reason) row[COL.Reason] = clean(d.reason, 80);
+    if (d.type === 'promise' && d.promise) row[COL.Promise] = clean(d.promise, 80);
 
     // Values read back from the sheet have lost the apostrophe that clean() adds, so add it again.
-    [4, 5, 17, 19].forEach((i) => { row[i] = clean(row[i], 255); });
+    TEXT.forEach((h) => { row[COL[h]] = clean(row[COL[h]], 1500); });
 
     if (rowIndex) sheet.getRange(rowIndex, 1, 1, HEADERS.length).setValues([row]);
     else sheet.appendRow(row);
@@ -85,6 +116,9 @@ function saveRow(d, id) {
 function getSheet() {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   const sheet = ss.getSheetByName(SHEET_NAME) || ss.insertSheet(SHEET_NAME);
+  // A new sheet has 26 columns. Writing past its edge fails, so widen it first.
+  const missing = HEADERS.length - sheet.getMaxColumns();
+  if (missing > 0) sheet.insertColumnsAfter(sheet.getMaxColumns(), missing);
   if (sheet.getLastRow() === 0) {
     sheet.getRange(1, 1, 1, HEADERS.length).setValues([HEADERS]).setFontWeight('bold');
     sheet.setFrozenRows(1);
