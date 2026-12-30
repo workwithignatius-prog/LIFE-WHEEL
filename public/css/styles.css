@@ -114,6 +114,14 @@ a { color: inherit; }
 .for-you { border-width: 3px; border-color: var(--red); }
 .for-you small { display: block; font: 700 15px var(--head); color: var(--red); }
 .for-you[aria-pressed=true] small { color: #FFC93C; }
+.guess { margin: 18px 0; padding: 18px; background: #FFE9A8; border: 2px solid var(--ink); border-radius: 12px; box-shadow: 0 4px 0 var(--ink); }
+.guess .label { margin: 0; }
+.guess blockquote { margin: 8px 0 16px; font-size: 22px; line-height: 1.35; font-weight: 700; }
+.guess-answers { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.guess-answers .choice { text-align: center; padding: 12px 8px; }
+.guess-reply { min-height: 1.5em; margin: 12px 0 0; }
+.reading .said-label { margin: 0; font-weight: 700; }
+.reading blockquote { margin: 4px 0 12px; }
 .because { padding: 10px 14px; background: var(--card); border-left: 4px solid var(--red); }
 
 /* Signing */

@@ -21,6 +21,7 @@ npm test
 |---|---|
 | `public/js/config.js` | Sheet URL, handle, check date |
 | `public/js/questions.js` | The personal part: taps, interests, questions, reasons and matching promises |
+| `public/js/think.js` | The thinking part: guesses, follow-up questions, the order, and how subjects pull each other |
 | `public/js/subjects.js` | The eight subjects, remarks and general promises |
 | `public/js/copy.js` | All other text, Tanglish and English |
 | `public/js/engine.js` | How the focus subject is picked |
@@ -32,12 +33,17 @@ npm test
 
 1. Seven taps: what they do, who is in their life, where they live, their days, what recharges them, up to three things
    they enjoy, and what is on their mind.
-2. The subject on their mind comes first. Each question is one short line, and the first one that fits is used.
-3. Before each question, one line answers the mark they just gave.
-4. For the lowest subject they tap what is holding it back. That reason brings its own promise and first step,
+2. `think.js` picks its strongest hunch from the taps and says it as a guess. They answer "Correct" or "Illa".
+   A guess they reject is never used again.
+3. The subject on their mind comes first. After every mark the rest is put in order again. A question comes from,
+   in this order: a guess they confirmed, an earlier mark (`FOLLOW_UPS`), or their taps (`QUESTIONS`).
+   The line above it says why it is asked. Manasu comes last, so it can use everything else.
+4. Halfway, a second guess comes from the first four marks. The result shows the guesses they confirmed and
+   which weak subject pulls the focus down (`PULLS`).
+5. For the lowest subject they tap what is holding it back. That reason brings its own promise and first step,
    and a second promise is built from what they enjoy (`likePromise`).
 
-To change a question, edit `public/js/questions.js`. Every text is a `[Tanglish, English]` pair.
+To change a question, edit `public/js/questions.js` or `public/js/think.js`. Every text is a `[Tanglish, English]` pair.
 
 ## Google Sheet setup
 
