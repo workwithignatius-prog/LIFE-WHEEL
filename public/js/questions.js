@@ -2,7 +2,7 @@
 // what is holding them back, and the promise that fits that reason.
 // Every text is a pair: [Tanglish, English].
 
-// ───────────── Four quick taps before the marks ─────────────
+// ───────────── Quick taps before the marks ─────────────
 export const ABOUT = [
   {
     id: 'stage',
@@ -35,72 +35,133 @@ export const ABOUT = [
     ],
   },
   {
+    id: 'day',
+    q: ['Unga naal eppadi pogum?', 'What are your days like?'],
+    options: [
+      { id: 'rush', icon: '🏃', text: ['Ore ottam', 'Always rushing'] },
+      { id: 'steady', icon: '⚖️', text: ['Balanced-aa pogum', 'Balanced'] },
+      { id: 'night', icon: '🦉', text: ['Late night dhaan en time', 'I live at night'] },
+      { id: 'slow', icon: '🛋️', text: ['Neram irukku, bore adikkudhu', 'Free, but bored'] },
+    ],
+  },
+  {
+    id: 'recharge',
+    q: ['Tired-aa irundhaa, edhu ungala sari pannum?', 'When you are tired, what helps most?'],
+    options: [
+      { id: 'people', icon: '🗣️', text: ['Pudichavanga kooda pesuradhu', 'Talking to people I like'] },
+      { id: 'alone', icon: '🎧', text: ['Thaniyaa irukkuradhu', 'Being alone'] },
+      { id: 'out', icon: '🛵', text: ['Veliya suththuradhu', 'Going out'] },
+    ],
+  },
+  {
+    id: 'likes', max: 3, // the options are LIKES
+    q: ['Ungalukku enna pudikkum?', 'What do you enjoy?'],
+  },
+  {
     id: 'load', // the options are the eight subjects
     q: ['Ippo unga manasula adhigamaa odura vishayam edhu?', 'What is on your mind the most right now?'],
   },
 ];
 
+// ───────────── Interests ─────────────
+// word: the name inside a sentence. act: what they will do, first person.
+// The Tanglish act ends in "-en" (I); it becomes "-om" (we) for promises with other people.
+export const LIKES = [
+  { id: 'music', icon: '🎵', text: ['Paattu', 'Music'], word: ['paattu', 'music'], act: ['paattu keppen', 'listen to music'], move: ['Dhinam 15 nimisham paattu kettutte nadappen', 'I will walk 15 minutes a day with my music on'] },
+  { id: 'movies', icon: '🎬', text: ['Padam / series', 'Movies / series'], word: ['padam', 'movies'], act: ['oru nalla padam paappen', 'watch a good movie'] },
+  { id: 'sports', icon: '🏏', text: ['Sports / gym', 'Sports / gym'], word: ['sports', 'sports'], act: ['vilaiyaaduven', 'play a game'], move: ['Vaaram rendu naal vilaiyaaduven', 'I will play a sport two days a week'] },
+  { id: 'travel', icon: '🏍️', text: ['Travel', 'Travel'], word: ['travel', 'travel'], act: ['oru chinna trip poven', 'go on a small trip'], move: ['Vaaram oru pudhu edathula nadappen', 'I will walk somewhere new every week'] },
+  { id: 'cooking', icon: '🍳', text: ['Samaiyal / food', 'Cooking / food'], word: ['samaiyal', 'cooking'], act: ['pudichadha samaippen', 'cook something nice'], move: ['Vaaram moonu naal healthy-aa samaippen', 'I will cook healthy food three days a week'] },
+  { id: 'books', icon: '📖', text: ['Books', 'Books'], word: ['books', 'books'], act: ['oru book padippen', 'read a book'], move: ['Dhinam audiobook kettutte 15 nimisham nadappen', 'I will walk 15 minutes a day with an audiobook'] },
+  { id: 'gaming', icon: '🎮', text: ['Gaming', 'Gaming'], word: ['gaming', 'gaming'], act: ['oru game aaduven', 'play a video game'] },
+  { id: 'content', icon: '📸', text: ['Photo / video', 'Photos / videos'], word: ['photography', 'photography'], act: ['photos edukka poven', 'go out and take photos'], move: ['Vaaram moonu naal photo walk poven', 'I will go on a photo walk three days a week'] },
+  { id: 'art', icon: '🎨', text: ['Drawing / craft', 'Drawing / craft'], word: ['drawing', 'drawing'], act: ['varaiven', 'draw something'] },
+  { id: 'dance', icon: '💃', text: ['Dance', 'Dance'], word: ['dance', 'dance'], act: ['dance aaduven', 'dance'], move: ['Dhinam moonu paattukku dance aaduven', 'I will dance to three songs every day'] },
+  { id: 'faith', icon: '🛕', text: ['Aanmeegam', 'Faith / prayer'], word: ['aanmeegam', 'prayer'], act: ['amaidhiyaa prayer pannuven', 'pray quietly'], earn: false },
+  { id: 'tech', icon: '💻', text: ['Tech / AI', 'Tech / AI'], word: ['tech', 'tech'], act: ['pudhusaa oru tool try pannuven', 'try a new tool'] },
+];
+export const NO_LIKE = { id: 'none', icon: '🤷', text: ['Theriyala', 'Not sure'] };
+export const LIKE_BY_ID = Object.fromEntries(LIKES.map((x) => [x.id, x]));
+
+/** A promise for this subject built from something they enjoy, or null when it would not make sense. */
+export function likePromise(subject, likeId, about = {}) {
+  const like = LIKE_BY_ID[likeId];
+  if (!like) return null;
+  const [w, wEn] = like.word;
+  const [act, actEn] = like.act;
+  const we = act.replace(/en$/, 'om');
+  const make = {
+    health: () => like.move && { p: like.move, s: ['Innaikke 10 nimisham aarambinga.', 'Start with 10 minutes today.'] },
+    money: () => like.earn !== false && { p: [`Vaaram oru mani neram ${w}-la sambadhikka vazhi theduven`, `I will spend an hour a week on ways to earn from ${wEn}`], s: ['Adhula sambadhikkura oruthara innaikku thedunga.', 'Find one person who earns from it today.'] },
+    work: () => like.earn !== false && { p: [`Vaaram rendu mani neram ${w} skill-a valappen`, `I will build my ${wEn} skills two hours a week`], s: ['Oru free lesson innaikku paarunga.', 'Watch one free lesson today.'] },
+    family: () => ({ p: [`Maasam oru naal family-oda ${we}`, `Once a month, my family and I will ${actEn}`], s: ['Endha naal-nu veetla innaikku kelunga.', 'Ask at home today which day works.'] }),
+    friends: () => ({ p: [`Maasam oru naal friends-oda ${we}`, `Once a month, my friends and I will ${actEn}`], s: ['Oru friend-ku ippo message pannunga.', 'Message one friend now.'] }),
+    love: () => (['love', 'married'].includes(about.bond)
+      ? { p: [`Vaaram oru naal rendu perum serndhu ${we}`, `Once a week, we two will ${actEn} together`], s: ['Endha naal-nu avanga kitta innaikku kelunga.', 'Ask them today which day works.'] }
+      : { p: [`Vaaram oru naal enakkaaga ${act}`, `Once a week, just for me, I will ${actEn}`], s: ['Andha naala calendar-la podunga.', 'Put that day in your calendar.'] }),
+    fun: () => ({ p: [`Vaaram oru mani neram ${w}-ku mattum veppen`, `I will keep one hour a week just for ${wEn}`], s: ['Andha mani neratha calendar-la podunga.', 'Put that hour in your calendar.'] }),
+    mind: () => ({ p: [`Manasu baarama irundhaa ${act}`, `When my mind feels heavy, I will ${actEn}`], s: ['Innaikku 15 nimisham try pannunga.', 'Try it for 15 minutes today.'] }),
+  }[subject];
+  return make?.() || null;
+}
+
 // ───────────── Questions ─────────────
-// The first entry whose `when` matches the person is used. The last one has no `when`.
+// One short line each: the marks are right below. The first entry whose `when` matches is used; the last has no `when`.
+// {like} = the first thing they said they enjoy.
 export const QUESTIONS = {
   health: [
-    { when: { bond: ['parent'] }, q: ['Kuzhandhainga pinnaadi odura naduvula, unga udambu eppadi irukku?', 'While you run after the children, how is your own body doing?'] },
-    { when: { stage: ['student'] }, q: ['Late night padippu, phone, canteen saapaadu. Unga udambu eppadi irukku?', 'Late nights, your phone, canteen food. How is your body doing?'] },
-    { when: { stage: ['job'] }, q: ['Velai mudinju veetukku varumbodhu, udambula evlo energy meedhi irukku?', 'When you get home from work, how much energy is left in you?'] },
-    { when: { stage: ['biz'] }, q: ['Business-a paathukkara alavukku, unga udamba paathukkureengalaa?', 'Do you look after your body as well as you look after your business?'] },
-    { when: { stage: ['search'] }, q: ['Velai thedura indha time-la, thookam saapaadu ellaam sariyaa irukkaa?', 'While you look for work, are you sleeping and eating well?'] },
-    { q: ['Veetla ellaaraiyum paathukkureenga. Unga udamba yaaru paathukkuraanga? Adhu eppadi irukku?', 'You take care of everyone at home. How is your own body doing?'] },
+    { when: { day: ['rush'] }, q: ['Ivlo ottathula, udambu eppadi irukku?', 'With all that rushing, how is your body?'] },
+    { when: { day: ['night'] }, q: ['Late night thookam. Udambu eppadi irukku?', 'After those late nights, how is your body?'] },
+    { when: { bond: ['parent'] }, q: ['Kuzhandhainga pinnaadi odi, udambu eppadi irukku?', 'Running after the kids, how is your body?'] },
+    { when: { day: ['slow'] }, q: ['Udambu active-aa irukkaa?', 'Is your body active enough?'] },
+    { q: ['Udambu ippo eppadi irukku?', 'How is your body right now?'] },
   ],
   money: [
-    { when: { stage: ['student'] }, q: ['Maasa kadaisi varaikkum kaiyila irukkura kaasu podhudhaa?', 'Does your money last until the end of the month?'] },
-    { when: { stage: ['search'] }, q: ['Velai kidaikkura varaikkum samaalikka kaasu irukku-nu nimmadhiya irukkeengalaa?', 'Do you feel you have enough money to manage until you find work?'] },
-    { when: { stage: ['biz'] }, q: ['Business kaasu, veetu kaasu. Rendum unga control-la irukkaa?', 'Business money and home money: are both under your control?'] },
-    { when: { bond: ['parent'] }, q: ['Kuzhandhainga future-a nenaikkumbodhu, kaasu vishayathula nimmadhiya irukkaa?', 'When you think of your children’s future, do you feel at ease about money?'] },
-    { when: { stage: ['job'] }, q: ['Salary vandhu pathu naal aana apram, account-a paakka thairiyam irukkaa?', 'Ten days after payday, do you dare to look at your account?'] },
-    { q: ['Oru avasara selavu vandhaa, tension illaama samaalikka mudiyumaa?', 'If a sudden expense came up, could you handle it without stress?'] },
+    { when: { stage: ['student'] }, q: ['Pocket money maasa kadaisi varaikkum varudhaa?', 'Does your pocket money last the month?'] },
+    { when: { stage: ['search'] }, q: ['Velai kidaikkura varaikkum kaasu samaalikkumaa?', 'Can your money last until you find work?'] },
+    { when: { stage: ['biz'] }, q: ['Business kaasu unga control-la irukkaa?', 'Is your business money under control?'] },
+    { when: { bond: ['parent'] }, q: ['Kuzhandhainga future-ku kaasu ready-aa?', 'Is money ready for your children’s future?'] },
+    { when: { stage: ['job'] }, q: ['Salary maasa kadaisi varaikkum varudhaa?', 'Does your salary last the month?'] },
+    { q: ['Avasara selavu vandhaa samaalippeengalaa?', 'Could you handle a sudden expense?'] },
   ],
   work: [
-    { when: { stage: ['student'] }, q: ['Neenga padikkiradhu ungalukku pudichadhu dhaanaa?', 'Are you studying something you really like?'] },
-    { when: { stage: ['job'] }, q: ['Sunday night, naalaikku velai-nu nenaikkumbodhu eppadi irukku?', 'On Sunday night, how do you feel about work the next day?'] },
-    { when: { stage: ['biz'] }, q: ['Neenga aasaiyaa aarambicha business, innum andha aasaiya kudukkudhaa?', 'Does your business still give you the joy you started it with?'] },
-    { when: { stage: ['search'] }, q: ['Sariyaana velai kidaikkum-nu evlo nambikkai irukku?', 'How sure are you that the right job will come?'] },
-    { q: ['Dhinam neenga panra velaikku mariyaadhai kidaikkudhu-nu thonudhaa?', 'Do you feel the work you do every day is respected?'] },
+    { when: { stage: ['student'] }, q: ['Ippo padikkiradhu pudichirukkaa?', 'Do you like what you are studying?'] },
+    { when: { stage: ['job'] }, q: ['Monday kaalaila velaikku poga pudikkudhaa?', 'Do you like going to work on Monday?'] },
+    { when: { stage: ['biz'] }, q: ['Business innum aasaiyaa irukkaa?', 'Do you still love your business?'] },
+    { when: { stage: ['search'] }, q: ['Nalla velai kidaikkum-nu nambikkai irukkaa?', 'Do you feel sure a good job will come?'] },
+    { q: ['Unga velaikku mariyaadhai kidaikkudhaa?', 'Is your work at home respected?'] },
   ],
   family: [
-    { when: { bond: ['parent'] }, q: ['Kuzhandhainga kooda phone illaama ukkaandhu pesa neram kidaikkudhaa?', 'Do you get time to sit and talk with your children, without phones?'] },
-    { when: { place: ['away'] }, q: ['Veetukku kadaisiyaa eppo manasu vittu pesineenga? Evlo close-aa feel panreenga?', 'When did you last really talk with home? How close do you feel?'] },
-    { when: { bond: ['married'] }, q: ['Rendu family-um, neengalum. Veetla evlo sandhoshamaa irukku?', 'You and both families: how happy are things at home?'] },
-    { when: { stage: ['student'] }, q: ['Unga manasula irukkuradha Appa Amma kitta open-aa solla mudiyudhaa?', 'Can you tell your parents openly what is on your mind?'] },
-    { q: ['Ore veetla irundhaalum, family-oda manasu vittu pesureengalaa?', 'You live in one house, but do you really talk with each other?'] },
+    { when: { bond: ['parent'] }, q: ['Kuzhandhainga kooda pesa neram irukkaa?', 'Do you get time to talk with your children?'] },
+    { when: { place: ['away'] }, q: ['Dhooramaa irundhaalum veetoda close-aa?', 'Far from home, do you still feel close?'] },
+    { when: { bond: ['married'] }, q: ['Rendu family-layum sandhoshamaa?', 'Are things happy with both families?'] },
+    { when: { stage: ['student'] }, q: ['Appa Amma kitta open-aa pesa mudiyudhaa?', 'Can you talk openly with your parents?'] },
+    { q: ['Veetla manasu vittu pesureengalaa?', 'Do you really talk with each other at home?'] },
   ],
   friends: [
-    { when: { stage: ['student'] }, q: ['Unga gang-la, mask podaama neengalaa irukka mudiyudhaa?', 'With your gang, can you be yourself without pretending?'] },
-    { when: { place: ['away'] }, q: ['Pudhu oorla, oru kashtam-na udane koopida yaaraavadhu irukkaangala?', 'In a new place, is there someone you can call when things get hard?'] },
-    { when: { bond: ['married', 'parent'] }, q: ['Kalyanam, kudumbam-nu aana apram, pazhaya friends innum touch-la irukkaangala?', 'With a family of your own now, are you still in touch with old friends?'] },
-    { when: { stage: ['search'] }, q: ['Indha time-la "naan irukken da"-nu solla friends irukkaangala?', 'Do you have friends who say “I am here for you” right now?'] },
-    { q: ['Raathiri rendu manikku koopittaalum edukkura friend irukkaangala?', 'Do you have a friend who would pick up at two in the morning?'] },
+    { when: { place: ['away'] }, q: ['Inga avasarathukku friends irukkaangala?', 'Do you have friends here for an emergency?'] },
+    { when: { bond: ['married', 'parent'] }, q: ['Pazhaya friends innum touch-la irukkaangala?', 'Are you still in touch with old friends?'] },
+    { when: { recharge: ['alone'] }, q: ['Nambi pesa oru friend-aavadhu irukkaa?', 'Do you have even one friend you trust?'] },
+    { when: { stage: ['student'] }, q: ['Gang-la neenga neengalaave irukka mudiyudhaa?', 'Can you be yourself with your gang?'] },
+    { q: ['Rendu manikku koopittaalum varuvaangala?', 'Would a friend come if you called at 2 am?'] },
   ],
   love: [
-    { when: { bond: ['single'] }, q: ['Single-aa irukkuradhula neenga evlo happy?', 'How happy are you being single?'] },
-    { when: { bond: ['love'] }, q: ['Avanga kitta neenga neengalaave irukka mudiyudhaa?', 'Can you be fully yourself with them?'] },
-    { when: { bond: ['married'] }, q: ['Velai, veedu-nu odumbodhu, ungalukkunu rendu perukkum neram kidaikkudhaa?', 'Between work and home, do you two get time for each other?'] },
-    { when: { bond: ['parent'] }, q: ['Kuzhandhaingala paathukkura naduvula, ungalukkunu anbum akkaraiyum kidaikkudhaa?', 'While you care for the children, do you get love and care too?'] },
-    { q: ['Unga life-la kidaikkura anbu ungalukku podhumaanadhaa irukkaa?', 'Is there enough love in your life?'] },
+    { when: { bond: ['single'] }, q: ['Single life happy-aa irukkaa?', 'Are you happy being single?'] },
+    { when: { bond: ['love'] }, q: ['Avanga kooda neenga happy-aa?', 'Are you happy with them?'] },
+    { when: { bond: ['married'] }, q: ['Rendu perukkum-nu neram kidaikkudhaa?', 'Do you two get time for each other?'] },
+    { when: { bond: ['parent'] }, q: ['Ungalukku anbu, akkarai kidaikkudhaa?', 'Do you get love and care too?'] },
+    { q: ['Life-la podhumaana anbu irukkaa?', 'Is there enough love in your life?'] },
   ],
   fun: [
-    { when: { bond: ['parent'] }, q: ['Kuzhandhainga thoongina apram, ungalukku pudichadha panna neram irukkaa?', 'After the children sleep, is there time for something you enjoy?'] },
-    { when: { stage: ['student'] }, q: ['Reels paakkaradha thavira, ungalukku pudichadha panna neram kidaikkudhaa?', 'Apart from watching reels, do you get time for what you enjoy?'] },
-    { when: { stage: ['biz'] }, q: ['Kadaisiyaa business-a marandhu enjoy panna naal nyaabagam irukkaa?', 'Do you remember the last day you forgot business and had fun?'] },
-    { when: { stage: ['search'] }, q: ['Guilty-aa feel pannaama, pudichadha panna mudiyudhaa?', 'Can you do things you enjoy without feeling guilty?'] },
-    { when: { stage: ['home'] }, q: ['Oru naalaikku oru mani neram-aavadhu ungalukkaaga mattum kidaikkudhaa?', 'Do you get even one hour a day just for yourself?'] },
-    { q: ['Weekend vandhaa ungalukku pudichadha panreengala, illa thoongiye pogudhaa?', 'On weekends, do you do what you enjoy, or just sleep it off?'] },
+    { when: { likes: ['none'] }, q: ['Ungalukkunu oru hobby irukkaa?', 'Do you have a hobby of your own?'] },
+    { q: ['{like}-ku neram kidaikkudhaa?', 'Do you get time for {like}?'] },
   ],
   mind: [
-    { when: { stage: ['student'] }, q: ['Exam, future, compare panradhu. Idhukkellaam naduvula manasu evlo amaidhiya irukku?', 'Exams, the future, being compared. How calm is your mind through it all?'] },
-    { when: { stage: ['search'] }, q: ['"Velai kidaichudhaa?"-nu kelvi varumbodhu, manasu evlo amaidhiya irukku?', 'When people ask “found a job yet?”, how calm is your mind?'] },
-    { when: { stage: ['home'] }, q: ['Naal poora ellaarukkum odi mudicha apram, manasu evlo amaidhiya irukku?', 'After running around for everyone all day, how calm is your mind?'] },
-    { when: { stage: ['biz'] }, q: ['Raathiri padukkumbodhu, business yosanai illaama thoonga mudiyudhaa?', 'At night, can you sleep without thinking about business?'] },
-    { q: ['Raathiri phone-a keezha vechadhum, manasu evlo amaidhiya irukku?', 'When you put your phone down at night, how calm is your mind?'] },
+    { when: { stage: ['search'] }, q: ['"Velai kidaichudhaa?"-nu kettaa manasu amaidhiyaa?', '“Got a job yet?” Is your mind calm?'] },
+    { when: { day: ['rush'] }, q: ['Ottam mudinja apram manasu amaidhiyaa?', 'When the rush ends, is your mind calm?'] },
+    { when: { recharge: ['alone'] }, q: ['Thaniyaa irukkumbodhu manasu amaidhiyaa?', 'When you are alone, is your mind calm?'] },
+    { when: { stage: ['student'] }, q: ['Exam, future nenaichaa manasu amaidhiyaa?', 'Exams, the future. Is your mind calm?'] },
+    { q: ['Raathiri manasu amaidhiyaa irukkaa?', 'Is your mind calm at night?'] },
   ],
 };
 

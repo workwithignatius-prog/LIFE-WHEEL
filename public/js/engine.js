@@ -33,7 +33,7 @@ export function nextCheck(checkDate, today) {
 // ───────────── The personal part ─────────────
 /** Does this entry apply to the person? No `when` means everyone. */
 export const fits = (entry, about) =>
-  Object.entries(entry.when || {}).every(([key, allowed]) => allowed.includes(about?.[key]));
+  Object.entries(entry.when || {}).every(([key, allowed]) => [about?.[key]].flat().some((v) => allowed.includes(v)));
 
 /** Start with what is on their mind. Manasu comes last, unless it is the thing on their mind. */
 export function orderFor(about, subjects) {

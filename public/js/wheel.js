@@ -34,15 +34,20 @@ const spokes = Array.from({ length: 8 }, (_, i) => {
   return `<line class="ring" pathLength="1" x1="200" y1="200" x2="${(200 + 150 * Math.cos(a)).toFixed(2)}" y2="${(200 + 150 * Math.sin(a)).toFixed(2)}" stroke="${RULE}"/>`;
 }).join('');
 
-/** Rings and spokes only. */
-export const emptyWheel = () =>
-  `<svg class="wheel wheel-empty" viewBox="0 0 400 400" aria-hidden="true"><circle cx="200" cy="200" r="150" fill="#FFFDF6"/>${rings}${spokes}</svg>`;
+/** Landing: a bumpy wheel that rocks, because its slices are uneven. Decoration, not anyone's marks. */
+export const heroWheel = (subjects) => {
+  const shape = [7, 4, 8, 6, 9, 5, 3, 7];
+  return `<svg class="wheel" viewBox="0 0 400 400" aria-hidden="true"><g class="rock"><circle cx="200" cy="200" r="150" fill="#FFFDF6"/>${rings}${spokes}
+    ${subjects.map((s, i) => `<path class="slice" style="--i:${i}" d="${slicePath(i, shape[i])}" fill="${s.color}" stroke="#FFFDF6" stroke-width="2"/>`).join('')}
+    ${subjects.map((s, i) => { const [x, y] = middle(i, 176); return `<text x="${x.toFixed(1)}" y="${(y + 9).toFixed(1)}" text-anchor="middle" font-size="26">${s.icon}</text>`; }).join('')}</g></svg>`;
+};
 
-/** Small wheel for the progress row. Unanswered subjects stay empty. */
-export const miniWheel = (subjects, marks) =>
-  `<svg class="mini" viewBox="40 40 320 320" aria-hidden="true"><circle cx="200" cy="200" r="150" fill="#FFFDF6" stroke="${RULE}" stroke-width="6"/>${subjects
-    .map((s, i) => `<path data-s="${s.id}" d="${slicePath(i, marks[s.id] || 0.01)}" fill="${s.color}"/>`)
-    .join('')}</svg>`;
+/** The wheel on the question screen. It fills as they answer; the slice being asked about is tinted. */
+export const liveWheel = (subjects, marks, now) =>
+  `<svg class="live" viewBox="0 0 400 400" aria-hidden="true"><circle cx="200" cy="200" r="150" fill="#FFFDF6"/>${rings}${spokes}
+    ${subjects.map((s, i) => (s.id === now ? `<path class="asking" d="${slicePath(i, 10)}" fill="${s.color}"/>` : '')).join('')}
+    ${subjects.map((s, i) => `<path data-s="${s.id}" d="${slicePath(i, marks[s.id] || 0.01)}" fill="${s.color}" stroke="#FFFDF6" stroke-width="2"/>`).join('')}
+    ${subjects.map((s, i) => { const [x, y] = middle(i, 176); return `<text x="${x.toFixed(1)}" y="${(y + 10).toFixed(1)}" text-anchor="middle" font-size="${s.id === now ? 40 : 26}" opacity="${s.id === now || marks[s.id] ? 1 : 0.45}">${s.icon}</text>`; }).join('')}</svg>`;
 
 /** The full result wheel. `prev` (old marks) is drawn as a dashed outline. */
 export function resultWheel(subjects, marks, focus, { prev = null, title = 'Life Wheel' } = {}) {

@@ -1,9 +1,10 @@
 import { CONFIG } from './config.js';
 import { COPY, localSubject } from './copy.js';
 import { bridgeFor, evaluate, nextCheck, normPhone, orderFor, questionFor, reasonsFor, validEmail } from './engine.js';
-import { ABOUT, BRIDGES, QUESTIONS, REASONS, REASON_BY_ID } from './questions.js';
+import { readingFor, weekFor } from './insight.js';
+import { ABOUT, BRIDGES, LIKES, LIKE_BY_ID, NO_LIKE, QUESTIONS, REASONS, REASON_BY_ID, likePromise } from './questions.js';
 import { SUBJECTS } from './subjects.js';
-import { emptyWheel, esc, miniWheel, resultWheel, slicePath, storySVG, svgToPngBlob } from './wheel.js';
+import { heroWheel, esc, liveWheel, resultWheel, slicePath, storySVG, svgToPngBlob } from './wheel.js';
 
 const STORE_KEY = 'lifewheel.journey.v1';
 const PROFILE_KEY = 'lifewheel.profile.v1';
@@ -30,7 +31,8 @@ const profile = store.get(PROFILE_KEY) || {};
 const saveProfile = () => store.set(PROFILE_KEY, profile);
 
 // The current attempt: { id, name, about, order, step, marks, status, focus, reason, signed, promise, attempt, source, prev }
-// promise is { r: reason id } for the one that fits their reason, { i: 0-2 } for a general one, or { text } for their own.
+// promise is { r: reason id } for the one that fits their reason, { l: like id } for one built from what they enjoy,
+// { i: 0-2 } for a general one, or { text } for their own.
 // reason is '' when they chose not to say.
 let j = loadJourney();
 
@@ -77,12 +79,12 @@ function decodeShare(code) {
   const { tied } = evaluate(marks, SUBJECTS); // throws on bad marks
   if (!tied.includes(d.f)) throw new Error('bad focus');
   const p = d.p;
-  const promise = REASON_BY_ID[p?.r] ? { r: p.r } : Number.isInteger(p) && p >= 0 && p < 3 ? { i: p } : typeof p === 'string' && p ? { text: p.slice(0, PROMISE_MAX) } : null;
+  const promise = REASON_BY_ID[p?.r] ? { r: p.r } : LIKE_BY_ID[p?.l] && likePromise(d.f, p.l) ? { l: p.l, pair: p.b === 1 } : Number.isInteger(p) && p >= 0 && p < 3 ? { i: p } : typeof p === 'string' && p ? { text: p.slice(0, PROMISE_MAX) } : null;
   return { name: String(d.n || '').slice(0, 40) || '-', marks, focus: d.f, promise };
 }
 
 const resultLink = () => `${BASE}#r=${encodeShare({
-  n: j.name, m: SUBJECTS.map((s) => j.marks[s.id]), f: j.focus, p: j.promise ? j.promise.i ?? j.promise.text ?? { r: j.promise.r } : null,
+  n: j.name, m: SUBJECTS.map((s) => j.marks[s.id]), f: j.focus, p: j.promise ? j.promise.i ?? j.promise.text ?? (j.promise.l ? { l: j.promise.l, b: j.promise.pair ? 1 : 0 } : { r: j.promise.r }) : null,
 })}`;
 
 // ───────────── Language ─────────────
@@ -132,6 +134,8 @@ function render(screen, after) {
 
 const btn = (act, label, cls = 'btn-main') => `<button type="button" class="btn ${cls}" data-act="${act}">${label}</button>`;
 
+const capital = (text) => text.charAt(0).toUpperCase() + text.slice(1);
+
 /** Keep Tanglish words like "close-aa" on one line. */
 const keep = (text) => text.replace(/[^\s-]+(-[^\s-]+)+/g, '<span class="nb">$&</span>');
 
@@ -144,7 +148,7 @@ function landing() {
     <section class="screen landing">
       <p class="label">${t.label}</p>
       <h1>${keep(t.landingTitle)}</h1>
-      <div class="hero-wheel">${emptyWheel()}</div>
+      <div class="hero-wheel">${heroWheel(SUBJECTS)}</div>
       <p class="lede">${keep(t.landingText)}</p>
       ${unfinished
         ? btn('resume', t.resume) + btn('new', t.fresh, 'btn-text') + (hasCard ? btn('view', t.seeCard, 'btn-text') : '')
@@ -226,46 +230,95 @@ function begin(name) {
   about(0);
 }
 
-// ───────────── 3 Four taps about them ─────────────
+// ───────────── 3 Quick taps about them ─────────────
 function about(i) {
   const a = ABOUT[i];
   let locked = false;
+  aboutAt = i;
+  const next = () => {
+    const done = i === ABOUT.length - 1;
+    if (done) {
+      j.order = orderFor(j.about, SUBJECTS);
+      j.step = 0;
+    }
+    persistLocal();
+    later(() => (done ? known() : about(i + 1)), 250);
+  };
+  const picked = () => [j.about[a.id] || []].flat();
   render(() => {
-    const options = a.options
-      ? a.options.map((o) => ({ ...o, label: say(o.text) }))
+    const list = a.id === 'likes' ? [...LIKES, NO_LIKE] : a.options;
+    const options = list
+      ? list.map((o) => ({ ...o, label: say(o.text) }))
       : subjects.map((s) => ({ id: s.id, icon: s.icon, label: s.name }));
     return `
     <section class="screen about">
       <p class="label">${t.aboutLabel} <span class="dots" role="img" aria-label="${i + 1} / ${ABOUT.length}">${ABOUT.map((_, k) => `<i${k <= i ? ' class="on"' : ''}></i>`).join('')}</span></p>
       ${i === 0 ? `<p class="lede">${keep(esc(t.aboutHello(j.name)))}</p>` : ''}
       <h2>${keep(say(a.q))}</h2>
-      <div class="options${a.options ? '' : ' two'}">
-        ${options.map((o) => `<button type="button" class="choice" data-about="${o.id}" aria-pressed="${j.about[a.id] === o.id}"><span aria-hidden="true">${o.icon}</span> ${o.label}</button>`).join('')}
+      ${a.max ? `<p>${t.pickUpTo(a.max)}</p>` : ''}
+      <div class="options tiles">
+        ${options.map((o) => `<button type="button" class="choice" data-about="${o.id}" aria-pressed="${picked().includes(o.id)}"><span class="pic" aria-hidden="true">${o.icon}</span>${o.label}</button>`).join('')}
       </div>
+      ${a.max ? `<button type="button" class="btn btn-main sticky" id="likes-ok"${picked().length ? '' : ' disabled'}>${t.next}</button>` : ''}
       ${btn('aboutBack', t.back, 'btn-text')}
     </section>`;
   }, () => {
-    aboutAt = i;
+    const show = () => stage.querySelectorAll('[data-about]').forEach((x) => x.setAttribute('aria-pressed', String(picked().includes(x.dataset.about))));
     stage.querySelector('.options').addEventListener('click', (e) => {
       const b = e.target.closest('[data-about]');
       if (!b || locked) return;
-      locked = true;
-      j.about[a.id] = b.dataset.about;
-      stage.querySelectorAll('[data-about]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
-      const done = i === ABOUT.length - 1;
-      if (done) {
-        j.order = orderFor(j.about, SUBJECTS);
-        j.step = 0;
+      const id = b.dataset.about;
+      if (!a.max) {
+        locked = true;
+        j.about[a.id] = id;
+        show();
+        next();
+        return;
       }
+      let now = picked();
+      if (now.includes(id)) now = now.filter((x) => x !== id);
+      else if (id === NO_LIKE.id) now = [id];
+      else {
+        now = now.filter((x) => x !== NO_LIKE.id);
+        if (now.length >= a.max) { toast(t.pickUpTo(a.max)); return; }
+        now = [...now, id];
+      }
+      j.about[a.id] = now;
       persistLocal();
-      later(() => (done ? question() : about(i + 1)), 250);
+      show();
+      document.getElementById('likes-ok').disabled = !now.length;
+    });
+    document.getElementById('likes-ok')?.addEventListener('click', () => {
+      if (locked) return;
+      locked = true;
+      next();
     });
   });
 }
 let aboutAt = 0;
 
+/** Show them what was understood, before asking for marks. */
+function known() {
+  render(() => {
+    const chips = ABOUT.flatMap((a) => [j.about[a.id]].flat().map((id) => {
+      if (a.id === 'load') return `${byId[id].icon} ${sub(id).name}`;
+      const o = (a.id === 'likes' ? LIKES : a.options).find((x) => x.id === id);
+      return o && o.id !== 'na' ? `${o.icon} ${say(o.text)}` : '';
+    })).filter(Boolean);
+    return `
+    <section class="screen known">
+      <p class="label">${t.knownLabel}</p>
+      <h2>${keep(esc(t.knownTitle(j.name)))}</h2>
+      <ul class="chips">${chips.map((c, k) => `<li style="--i:${k}">${c}</li>`).join('')}</ul>
+      <p class="lede">${keep(t.knownText(sub(j.order[0]).name))}</p>
+      ${btn('ask', t.knownGo)}
+      ${btn('knownBack', t.back, 'btn-text')}
+    </section>`;
+  });
+}
+
 function resume() {
-  const missing = ABOUT.findIndex((a) => !j.about[a.id]);
+  const missing = ABOUT.findIndex((a) => !j.about[a.id]?.length);
   if (missing >= 0 || !j.order) about(Math.max(missing, 0));
   else question();
 }
@@ -282,11 +335,12 @@ function question() {
     const line = j.step === 4 ? t.halfway
       : say(bridge.pair).replace('{s}', bridge.subject ? sub(bridge.subject).name : '').replace('{m}', bridge.mark);
     return `
-    <section class="screen question">
-      <div class="progress"><span class="count">${j.step + 1} / ${SUBJECTS.length}</span>${miniWheel(SUBJECTS, j.marks)}</div>
+    <section class="screen question" style="--c:${SUBJECTS[wheelAt].color}">
+      <div class="progress"><span class="count">${j.step + 1} / ${SUBJECTS.length}</span><span class="bar"><i style="width:${(j.step / SUBJECTS.length) * 100}%"></i></span></div>
+      <div class="live-box">${liveWheel(SUBJECTS, j.marks, id)}</div>
       <p class="bridge">${keep(line)}</p>
       <p class="subject"><span aria-hidden="true">${s.icon}</span> ${s.name}</p>
-      <h2>${keep(say(questionFor(id, j.about, QUESTIONS)))}</h2>
+      <h2>${keep(capital(say(questionFor(id, j.about, QUESTIONS)).replace('{like}', LIKE_BY_ID[j.about.likes?.[0]] ? say(LIKE_BY_ID[j.about.likes[0]].word) : '')))}</h2>
       <div class="marks" role="group" aria-label="${t.pickMark}">
         ${Array.from({ length: 10 }, (_, i) => `<button type="button" data-mark="${i + 1}" aria-pressed="${mark === i + 1}">${i + 1}</button>`).join('')}
       </div>
@@ -300,13 +354,16 @@ function question() {
       locked = true;
       const mark = Number(b.dataset.mark);
       j.marks[id] = mark;
-      stage.querySelectorAll('[data-mark]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
-      stage.querySelector(`.mini [data-s="${id}"]`).setAttribute('d', slicePath(wheelAt, mark));
+      stage.querySelectorAll('[data-mark]').forEach((x) => {
+        x.setAttribute('aria-pressed', String(x === b));
+        x.classList.toggle('filled', Number(x.dataset.mark) < mark);
+      });
+      stage.querySelector(`.live [data-s="${id}"]`).setAttribute('d', slicePath(wheelAt, mark));
       const last = j.step === SUBJECTS.length - 1;
       if (last) finish();
       else j.step += 1;
       persistLocal();
-      later(() => (last ? openCard() : question()), 350);
+      later(() => (last ? openCard() : question()), 520);
     });
   });
 }
@@ -395,6 +452,10 @@ function promiseOf(view, s) {
   if (!view.promise) return null;
   const fit = REASON_BY_ID[view.promise.r];
   if (fit) return { text: say(fit.p), step: say(fit.s) };
+  if (view.promise.l) {
+    const like = likePromise(view.focus, view.promise.l, { bond: view.promise.pair ? 'love' : 'na' });
+    return { text: say(like.p), step: say(like.s) };
+  }
   return view.promise.text ? { text: view.promise.text, step: t.ownStep } : s.promises[view.promise.i];
 }
 
@@ -429,6 +490,19 @@ function answer(view, r) {
     <p class="lede"><b class="pen">${view.marks[view.focus]}/10.</b> ${r.lowest >= 8 ? t.answerHigh : t.answerText}</p>`;
 }
 
+function reading() {
+  const p = readingFor(j.about, j.marks, j.focus);
+  if (!p) return '';
+  return `<div class="reading">
+    <p class="label">${t.readingLabel}</p>
+    <h3>${p.icon} ${t.readingType(p.type)}</h3>
+    <dl>
+      ${p.strong ? `<div><dt>${byId[p.strong].icon} ${t.readingStrong}: ${sub(p.strong).name} <b class="pen">${j.marks[p.strong]}/10</b></dt><dd>${keep(say(p.strongLine))}</dd></div>` : ''}
+      <div><dt>⏰ ${t.readingTime}</dt><dd>${keep(say(p.time))}</dd></div>
+    </dl>
+  </div>`;
+}
+
 function compare(prev) {
   const id = prev.focus || evaluate(prev.marks, SUBJECTS).tied[0];
   const up = j.marks[id] > prev.marks[id];
@@ -449,6 +523,7 @@ function result() {
       ${j.prev ? compare(j.prev) : ''}
       ${resultWheel(subjects, j.marks, j.focus, { prev: j.prev?.marks, title: t.wheelTitle })}
       ${j.prev ? `<p class="soft">- - - ${t.compareKey}</p>` : ''}
+      ${reading()}
       ${card(j, r)}
       <div id="promise"></div>
       <div id="share"></div>
@@ -475,9 +550,11 @@ function commitment(view, own) {
   const p = promiseOf(view, sub(view.focus));
   if (!p) return '';
   const day = checkDay();
+  const week = own && weekFor(view.about);
   return `<div class="commit">
     <p><span>${t.myResolution}</span><b class="big">${esc(p.text)}</b></p>
     <p><span>${t.firstStep}</span>${esc(p.step)}</p>
+    ${week ? `<p><span>${t.day3}</span>${keep(say(week.day3))}</p><p><span>${t.day7}</span>${keep(say(week.day7))}</p>` : ''}
     ${own ? `<p><span>${t.checkDay}</span>${dayText(day, { month: 'long', day: 'numeric' })}, ${dayText(day, { weekday: 'long' })}</p>
       <a class="small-link" href="${calendarUrl(day)}" target="_blank" rel="noopener">${t.calendar}</a>` : ''}
     <div class="stamp">${t.stamp}</div>
@@ -494,16 +571,28 @@ function calendarUrl(day) {
   return `https://calendar.google.com/calendar/render?${q}`;
 }
 
+/** The first thing they enjoy that gives a sensible promise for this subject. */
+function likeFor(focus) {
+  for (const id of j.about?.likes || []) {
+    const made = likePromise(focus, id, j.about);
+    if (made) return { id, ...made };
+  }
+  return null;
+}
+
 function drawPromise() {
   const s = sub(j.focus);
   const own = j.promise?.text;
   const fit = REASON_BY_ID[j.reason];
-  const general = s.promises.slice(0, fit ? 2 : 3);
+  const liked = likeFor(j.focus);
+  // Health's first promise is a plain walk: skip it when the one from their interest already is a walk or exercise.
+  const general = s.promises.map((p, i) => ({ ...p, i })).slice(liked && j.focus === 'health' ? 1 : 0).slice(0, 3 - !!fit - !!liked);
   document.getElementById('promise').innerHTML = `
     <h3>${t.promiseTitle}</h3>
     <div class="promises">
       ${fit ? `<button type="button" class="choice for-you" data-promise="r" aria-pressed="${!!j.promise?.r}"><small>${t.forYou}</small>${keep(say(fit.p))}</button>` : ''}
-      ${general.map((p, i) => `<button type="button" class="choice" data-promise="${i}" aria-pressed="${j.promise?.i === i}">${keep(p.text)}</button>`).join('')}
+      ${liked ? `<button type="button" class="choice for-you" data-promise="l" aria-pressed="${!!j.promise?.l}"><small>${LIKE_BY_ID[liked.id].icon} ${t.fromLike}</small>${keep(say(liked.p))}</button>` : ''}
+      ${general.map((p) => `<button type="button" class="choice" data-promise="${p.i}" aria-pressed="${j.promise?.i === p.i}">${keep(p.text)}</button>`).join('')}
       <button type="button" class="choice" data-act="write" aria-pressed="${!!own}" aria-expanded="${writing}">✏️ ${t.own}</button>
     </div>
     ${writing ? `<form id="own-form" class="own"><label class="field"><span>${t.ownHint}</span>
@@ -522,7 +611,7 @@ function drawPromise() {
 function choose(promise) {
   j.promise = promise;
   persistLocal();
-  toSheet({ type: 'promise', id: j.id, focus: j.focus, promise: promise.text || (promise.r ? REASON_BY_ID[promise.r].p[0] : byId[j.focus].promises[promise.i].text) });
+  toSheet({ type: 'promise', id: j.id, focus: j.focus, promise: promise.text || (promise.r ? REASON_BY_ID[promise.r].p[0] : promise.l ? likeFor(j.focus).p[0] : byId[j.focus].promises[promise.i].text) });
   drawPromise();
   drawShare();
   prepareStory();
@@ -682,6 +771,8 @@ const actions = {
   leave: () => { history.replaceState(null, '', BASE); landing(); },
   new: nameScreen,
   resume,
+  ask: () => question(),
+  knownBack: () => about(ABOUT.length - 1),
   aboutBack: () => (aboutAt ? about(aboutAt - 1) : nameScreen()),
   noWhy: () => because(''),
   view: () => {
@@ -719,7 +810,7 @@ stage.addEventListener('click', (e) => {
   const b = e.target.closest('button');
   if (!b) return;
   if (b.dataset.act) actions[b.dataset.act]();
-  else if (b.dataset.promise) { writing = false; choose(b.dataset.promise === 'r' ? { r: j.reason } : { i: Number(b.dataset.promise) }); }
+  else if (b.dataset.promise) { writing = false; choose(b.dataset.promise === 'r' ? { r: j.reason } : b.dataset.promise === 'l' ? { l: likeFor(j.focus).id, pair: ['love', 'married'].includes(j.about.bond) } : { i: Number(b.dataset.promise) }); }
   else if (b.dataset.why) because(b.dataset.why);
   else if (b.dataset.mode) { mode = b.dataset.mode; drawShare(); prepareStory(); }
   else if (b.dataset.tie) {
