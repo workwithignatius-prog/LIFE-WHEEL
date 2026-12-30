@@ -20,7 +20,7 @@ npm test
 | File | What it holds |
 |---|---|
 | `public/js/config.js` | Sheet URL, handle, check date |
-| `public/js/questions.js` | The personal part: four taps, questions, reasons and matching promises |
+| `public/js/questions.js` | The personal part: taps, interests, questions, reasons and matching promises |
 | `public/js/subjects.js` | The eight subjects, remarks and general promises |
 | `public/js/copy.js` | All other text, Tanglish and English |
 | `public/js/engine.js` | How the focus subject is picked |
@@ -30,10 +30,12 @@ npm test
 
 ## How the questions become personal
 
-1. Four taps: what they do, who is in their life, where they live, what is on their mind.
-2. The subject on their mind comes first. Each subject has 5 or 6 questions; the first one that fits is used.
+1. Seven taps: what they do, who is in their life, where they live, their days, what recharges them, up to three things
+   they enjoy, and what is on their mind.
+2. The subject on their mind comes first. Each question is one short line, and the first one that fits is used.
 3. Before each question, one line answers the mark they just gave.
-4. For the lowest subject they tap what is holding it back. That reason brings its own promise and first step.
+4. For the lowest subject they tap what is holding it back. That reason brings its own promise and first step,
+   and a second promise is built from what they enjoy (`likePromise`).
 
 To change a question, edit `public/js/questions.js`. Every text is a `[Tanglish, English]` pair.
 
