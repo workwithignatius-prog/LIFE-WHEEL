@@ -91,12 +91,12 @@ test('contact details, the four taps and the reason land in their own columns', 
   const b = backend();
   const who = { name: 'Meena', email: 'Meena@Example.com', phone: '+919876543210', optIn: true };
   b.post({ type: 'start', ...who });
-  b.post({ type: 'complete', ...who, marks, focus: 'health', about: { stage: 'job', bond: 'parent', place: 'away', load: 'fun' } });
+  b.post({ type: 'complete', ...who, marks, focus: 'health', about: { stage: 'job', bond: 'parent', place: 'away', day: 'rush', recharge: 'out', likes: ['music', 'tech', '=HACK()'], load: 'fun' } });
   b.post({ type: 'promise', focus: 'health', reason: 'Thookam sariyaa illa', promise: '' });
   b.post({ type: 'promise', focus: 'health', promise: 'P' });
   const r = b.row();
-  assert.deepEqual([r.Email, r.Mobile, r['Updates OK'], r.Does, r.Relationship, r.Lives, r['On their mind'], r.Reason, r.Promise, r.Total],
-    ['meena@example.com', '+919876543210', 'yes', 'Job', 'Has children', 'Away from family', 'Hobby', 'Thookam sariyaa illa', 'P', 44]);
+  assert.deepEqual([r.Email, r.Mobile, r['Updates OK'], r.Does, r.Relationship, r.Lives, r.Days, r['Recharges by'], r.Enjoys, r['On their mind'], r.Reason, r.Promise, r.Total],
+    ['meena@example.com', '+919876543210', 'yes', 'Job', 'Has children', 'Away from family', 'Always rushing', 'Going out', 'music, tech', 'Hobby', 'Thookam sariyaa illa', 'P', 44]);
 });
 test('a bad phone is refused, and made-up answers are not stored', () => {
   const b = backend();
@@ -105,4 +105,18 @@ test('a bad phone is refused, and made-up answers are not stored', () => {
   b.post({ type: 'complete', marks, about: { stage: '=X', bond: 'zzz', load: 'nope' } });
   const r = b.row();
   assert.deepEqual([r.Does, r.Relationship, r['On their mind']], ['', '', '']);
+});
+test('the result page is saved: type, strength, first step, link, questions, language', () => {
+  const b = backend();
+  const link = 'https://workwithignatius-prog.github.io/LIFE-WHEEL/#r=jeyJuIjoi_x-1';
+  b.post({ type: 'complete', name: 'M', marks, focus: 'health', lang: 'ta', resultType: 'Late-night Thinker', strength: 'mind', link, questions: 'Health: Udambu eppadi irukku?' });
+  b.post({ type: 'promise', focus: 'health', promise: 'P', step: 'S', lang: 'en', link: 'https://lifewheel.itsigni.com/#r=jabc' });
+  const r = b.row();
+  assert.deepEqual([r['Result type'], r.Strength, r['First step'], r['Result link'], r['Questions asked'], r.Language],
+    ['Late-night Thinker', 'Manasu', 'S', 'https://lifewheel.itsigni.com/#r=jabc', 'Health: Udambu eppadi irukku?', 'English']);
+});
+test('links to other sites are never saved', () => {
+  const b = backend();
+  for (const link of ['https://evil.example/#r=jabc', 'https://itsigni.com.evil.example/#r=jabc', 'javascript:alert(1)#r=j', 'https://evilitsigni.com/#r=jabc']) b.post({ type: 'promise', focus: 'fun', promise: 'P', link });
+  assert.equal(b.row()['Result link'], '');
 });
