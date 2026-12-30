@@ -117,6 +117,7 @@ a { color: inherit; }
 .guess { margin: 18px 0; padding: 18px; background: #FFE9A8; border: 2px solid var(--ink); border-radius: 12px; box-shadow: 0 4px 0 var(--ink); }
 .guess .label { margin: 0; }
 .guess blockquote { margin: 8px 0 16px; font-size: 22px; line-height: 1.35; font-weight: 700; }
+.guess-ask { margin: 0 0 8px; }
 .guess-answers { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .guess-answers .choice { text-align: center; padding: 12px 8px; }
 .guess-reply { min-height: 1.5em; margin: 12px 0 0; }
