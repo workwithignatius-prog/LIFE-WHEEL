@@ -2,7 +2,7 @@ import { CONFIG } from './config.js';
 import { COPY, localSubject } from './copy.js';
 import { bridgeFor, evaluate, nextCheck, normPhone, orderFor, validEmail } from './engine.js';
 import { readingFor, weekFor } from './insight.js';
-import { ABOUT, BRIDGES, LIKES, LIKE_BY_ID, NO_LIKE, QUESTIONS, REASONS, REASON_BY_ID, likePromise } from './questions.js';
+import { ABOUT, BRIDGES, LIKES, LIKE_BY_ID, NO_LIKE, QUESTIONS, REASONS, REASON_BY_ID, likePromise, scaleFor } from './questions.js';
 import { SUBJECTS } from './subjects.js';
 import { ask, confirmed, firstGuess, guessText, likelyReasons, marksBefore, pullFor, reorder, secondGuess, whyLine } from './think.js';
 import { heroWheel, esc, liveWheel, resultWheel, slicePath, storySVG, svgToPngBlob } from './wheel.js';
@@ -325,6 +325,7 @@ const guessBox = (g, slot) => `
       <div class="guess">
         <p class="label">${t.guessLabel}</p>
         <blockquote>${keep(say(g.guess))}</blockquote>
+        <p class="guess-ask">${t.guessAsk}</p>
         <div class="guess-answers" role="group" aria-label="${t.guessAsk}">
           ${['yes', 'no'].map((a) => `<button type="button" class="choice" data-guess="${a}" aria-pressed="${j.guesses?.[slot]?.id === g.id && j.guesses[slot].a === a}">${a === 'yes' ? t.guessYes : t.guessNo}</button>`).join('')}
         </div>
@@ -403,6 +404,7 @@ function question() {
   render(() => {
     const s = sub(id);
     const mark = j.marks[id];
+    const [low, high] = t.ends[scaleFor(now.q)];
     const line = say(bridge.pair).replace('{s}', bridge.subject ? sub(bridge.subject).name : '').replace('{m}', bridge.mark);
     return `
     <section class="screen question" style="--c:${SUBJECTS[wheelAt].color}">
@@ -414,7 +416,7 @@ function question() {
       <div class="marks" role="group" aria-label="${t.pickMark}">
         ${Array.from({ length: 10 }, (_, i) => `<button type="button" data-mark="${i + 1}" aria-pressed="${mark === i + 1}">${i + 1}</button>`).join('')}
       </div>
-      <div class="ends"><span><b>1</b> ${t.markLow}</span><span><b>10</b> ${t.markHigh}</span></div>
+      <div class="ends"><span><b>1</b> ${low}</span><span><b>10</b> ${high}</span></div>
       ${btn('prev', t.back, 'btn-text')}
     </section>`;
   }, () => {
@@ -467,7 +469,7 @@ function why() {
   render(() => `
     <section class="screen">
       <p class="subject"><span aria-hidden="true">${byId[j.focus].icon}</span> ${sub(j.focus).name} <b class="pen">${j.marks[j.focus]}/10</b></p>
-      <h2>${keep(t.whyTitle)}</h2>
+      <h2>${keep(t.whyTitle(j.marks[j.focus]))}</h2>
       <div class="options">
         ${likelyReasons(j.focus, j.about, j.guesses, REASONS).map((x) => `<button type="button" class="choice" data-why="${x.id}">${keep(say(x.r))}</button>`).join('')}
       </div>

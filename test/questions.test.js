@@ -2,8 +2,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { bridgeFor, normPhone, orderFor, questionFor, reasonsFor, validEmail } from '../public/js/engine.js';
-import { ABOUT, BRIDGES, LIKES, NO_LIKE, likePromise, QUESTIONS, REASONS, REASON_BY_ID } from '../public/js/questions.js';
+import { ABOUT, BRIDGES, LIKES, NO_LIKE, likePromise, QUESTIONS, REASONS, REASON_BY_ID, scaleFor } from '../public/js/questions.js';
 import { SUBJECTS } from '../public/js/subjects.js';
+import { FOLLOW_UPS, HUNCHES } from '../public/js/think.js';
 
 const ids = SUBJECTS.map((s) => s.id);
 const opts = (id) => ABOUT.find((a) => a.id === id).options.map((o) => o.id);
@@ -86,4 +87,13 @@ test('every interest makes promises that fit the card, in both languages', () =>
 test('the Sheet script knows every interest', () => {
   const gs = readFileSync(new URL('../google-apps-script/Code.gs', import.meta.url), 'utf8');
   [...LIKES, NO_LIKE].forEach((x) => assert.ok(gs.includes(`'${x.id}'`), x.id));
+});
+test('every question can be answered with a mark from 1 to 10', () => {
+  const all = [...Object.values(QUESTIONS).flat().map((x) => x.q), ...Object.values(FOLLOW_UPS).flat().map((x) => x.q), ...HUNCHES.flatMap((h) => Object.values(h.ask))];
+  for (const q of all) {
+    assert.match(q[0], /\b(evlo|eppadi)\b/, q[0]);
+    assert.match(q[1], /\bhow\b/i, q[1]);
+    assert.equal(scaleFor(q) === 'time', /how much time/i.test(q[1]), q[1]);
+    assert.equal(scaleFor(q) === 'how', /how is your health/i.test(q[1]), q[1]);
+  }
 });
