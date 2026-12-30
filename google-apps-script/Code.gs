@@ -4,20 +4,26 @@ const SHEET_NAME = 'Submissions';
 const HEADERS = [
   'Journey ID', 'Started at', 'Completed at', 'Status', 'Name', 'Email', 'Mobile', 'Updates OK',
   'Health', 'Kaasu', 'Velai', 'Family', 'Friends', 'Love', 'Hobby', 'Manasu',
-  'Total', 'Focus', 'Reason', 'Promise', 'Does', 'Relationship', 'Lives', 'On their mind',
+  'Total', 'Focus', 'Result type', 'Strength', 'Reason', 'Promise', 'First step', 'Result link',
+  'Does', 'Relationship', 'Lives', 'Days', 'Recharges by', 'Enjoys', 'On their mind', 'Questions asked', 'Language',
   'Attempt', 'Source', 'Site',
 ];
 const COL = {};
 HEADERS.forEach((h, i) => { COL[h] = i; });
 // Everything a visitor can type or send as text. These cells are cleaned on every write.
-const TEXT = ['Name', 'Email', 'Mobile', 'Reason', 'Promise', 'Source', 'Site'];
+const TEXT = ['Name', 'Email', 'Mobile', 'Result type', 'Reason', 'Promise', 'First step', 'Result link', 'Questions asked', 'Source', 'Site'];
+// Result links are only saved when they point to this app.
+const OWN_LINK = /^https:\/\/(workwithignatius-prog\.github\.io|([\w-]+\.)?itsigni\.com)\/[\w\/-]*#r=[\w-]+$/;
 const ABOUT = {
   stage: ['Does', { student: 'Studying', job: 'Job', biz: 'Business', search: 'Looking for work', home: 'Home' }],
   bond: ['Relationship', { single: 'Single', love: 'In a relationship', married: 'Married', parent: 'Has children', na: 'Not said' }],
   place: ['Lives', { with: 'With family', away: 'Away from family' }],
+  day: ['Days', { rush: 'Always rushing', steady: 'Balanced', night: 'Night owl', slow: 'Free but bored' }],
+  recharge: ['Recharges by', { people: 'Talking to people', alone: 'Being alone', out: 'Going out' }],
 };
 // Subject ids in column order, starting at the 'Health' column.
 const SUBJECT_IDS = ['health', 'money', 'work', 'family', 'friends', 'love', 'fun', 'mind'];
+const LIKES = ['music', 'movies', 'sports', 'travel', 'cooking', 'books', 'gaming', 'content', 'art', 'dance', 'faith', 'tech', 'none'];
 const FIRST_MARK = COL.Health;
 
 function doPost(e) {
@@ -77,6 +83,7 @@ function saveRow(d, id) {
     }
     if (d.about && typeof d.about === 'object') {
       Object.keys(ABOUT).forEach((k) => { row[COL[ABOUT[k][0]]] = ABOUT[k][1][d.about[k]] || ''; });
+      row[COL.Enjoys] = LIKES.filter((x) => [].concat(d.about.likes || []).indexOf(x) >= 0).join(', ');
       row[COL['On their mind']] = subjectName(d.about.load);
     }
     if (marks) {
@@ -86,11 +93,17 @@ function saveRow(d, id) {
       row[COL.Total] = marks.reduce((a, b) => a + b, 0);
     }
     if (focus) row[COL.Focus] = focus;
+    if (d.resultType) row[COL['Result type']] = clean(d.resultType, 60);
+    if (d.type !== 'start' && d.strength !== undefined) row[COL.Strength] = subjectName(d.strength);
+    if (d.step) row[COL['First step']] = clean(d.step, 120);
+    if (OWN_LINK.test(String(d.link || ''))) row[COL['Result link']] = clean(d.link, 1500);
+    if (d.questions) row[COL['Questions asked']] = clean(d.questions, 900);
+    if (d.lang === 'ta' || d.lang === 'en') row[COL.Language] = d.lang === 'en' ? 'English' : 'Tanglish';
     if (d.type === 'promise' && d.reason) row[COL.Reason] = clean(d.reason, 80);
     if (d.type === 'promise' && d.promise) row[COL.Promise] = clean(d.promise, 80);
 
     // Values read back from the sheet have lost the apostrophe that clean() adds, so add it again.
-    TEXT.forEach((h) => { row[COL[h]] = clean(row[COL[h]], 255); });
+    TEXT.forEach((h) => { row[COL[h]] = clean(row[COL[h]], 1500); });
 
     if (rowIndex) sheet.getRange(rowIndex, 1, 1, HEADERS.length).setValues([row]);
     else sheet.appendRow(row);
