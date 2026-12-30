@@ -1,9 +1,10 @@
 import { CONFIG } from './config.js';
 import { COPY, localSubject } from './copy.js';
-import { bridgeFor, evaluate, nextCheck, normPhone, orderFor, questionFor, reasonsFor, validEmail } from './engine.js';
+import { bridgeFor, evaluate, nextCheck, normPhone, orderFor, validEmail } from './engine.js';
 import { readingFor, weekFor } from './insight.js';
 import { ABOUT, BRIDGES, LIKES, LIKE_BY_ID, NO_LIKE, QUESTIONS, REASONS, REASON_BY_ID, likePromise } from './questions.js';
 import { SUBJECTS } from './subjects.js';
+import { ask, confirmed, firstGuess, guessText, likelyReasons, marksBefore, pullFor, reorder, secondGuess, whyLine } from './think.js';
 import { heroWheel, esc, liveWheel, resultWheel, slicePath, storySVG, svgToPngBlob } from './wheel.js';
 
 const STORE_KEY = 'lifewheel.journey.v1';
@@ -34,6 +35,7 @@ const saveProfile = () => store.set(PROFILE_KEY, profile);
 // promise is { r: reason id } for the one that fits their reason, { l: like id } for one built from what they enjoy,
 // { i: 0-2 } for a general one, or { text } for their own.
 // reason is '' when they chose not to say.
+// guesses is { first, second }, each { id, a: 'yes' | 'no' }: what we guessed about them and what they said.
 let j = loadJourney();
 
 function loadJourney() {
@@ -218,11 +220,19 @@ function outcome() {
   return { resultType: p?.type || '', strength: p?.strong || '', link: resultLink() };
 }
 
-/** The question each person saw for a subject, as [Tanglish, English]. */
-function questionPair(id) {
+/** What is asked in a subject, and why. It only uses the marks given before it, so going back never changes a question. */
+function asked(id) {
+  const marks = marksBefore(j.order, j.order.indexOf(id), j.marks);
   const like = LIKE_BY_ID[j.about.likes?.[0]];
-  return questionFor(id, j.about, QUESTIONS).map((q, i) => capital(q.replace('{like}', like ? like.word[i] : '')));
+  const a = ask(id, { about: j.about, marks, guesses: j.guesses }, QUESTIONS);
+  return { ...a, q: a.q.map((q, i) => capital(q.replace('{like}', like ? like.word[i] : ''))) };
 }
+
+/** For the Sheet: our guesses and what they said, then the questions in the order they saw them. */
+const asksForSheet = () => [
+  ...Object.values(j.guesses || {}).map((g) => `Guess (${g.a}): ${guessText(g.id)[0]}`),
+  ...j.order.map((id) => `${byId[id].name}: ${asked(id).q[0]}`),
+].join(' | ');
 
 /** Contact details go to the Sheet only: never into the result link or the image. */
 const contact = () => ({ name: j.name, email: profile.email || '', phone: profile.phone || '', optIn: !!profile.optIn });
@@ -310,8 +320,51 @@ function about(i) {
 }
 let aboutAt = 0;
 
-/** Show them what was understood, before asking for marks. */
+/** A guess about them, with two answers. The answer decides what is asked next. */
+const guessBox = (g, slot) => `
+      <div class="guess">
+        <p class="label">${t.guessLabel}</p>
+        <blockquote>${keep(say(g.guess))}</blockquote>
+        <div class="guess-answers" role="group" aria-label="${t.guessAsk}">
+          ${['yes', 'no'].map((a) => `<button type="button" class="choice" data-guess="${a}" aria-pressed="${j.guesses?.[slot]?.id === g.id && j.guesses[slot].a === a}">${a === 'yes' ? t.guessYes : t.guessNo}</button>`).join('')}
+        </div>
+        <p class="guess-reply" aria-live="polite"></p>
+      </div>`;
+
+function onGuess(g, slot, then) {
+  let locked = false;
+  stage.querySelector('.guess-answers').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-guess]');
+    if (!b || locked) return;
+    locked = true;
+    const a = b.dataset.guess;
+    j.guesses = { ...j.guesses, [slot]: { id: g.id, a } };
+    if (slot === 'first') j.order = reorder(j.order, 0, { about: j.about, marks: {}, guesses: j.guesses });
+    // What is on their mind still comes first.
+    if (slot === 'first') j.order = [j.about.load, ...j.order.filter((id) => id !== j.about.load)];
+    persistLocal();
+    stage.querySelectorAll('[data-guess]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+    stage.querySelector('.guess-reply').textContent = a === 'no' ? t.guessWrong : slot === 'first' ? t.guessRight : t.guessRight2;
+    later(then, 1300);
+  });
+}
+
+/** Halfway: a second guess, from the marks. */
+function halfway() {
+  const g = secondGuess(marksBefore(j.order, j.step, j.marks), j.about);
+  if (j.guesses?.second?.id === g.id) return question();
+  render(() => `
+    <section class="screen">
+      <p class="bridge">${keep(t.halfway)}</p>
+      <h2>${keep(t.guessAgain)}</h2>
+      ${guessBox(g, 'second')}
+      ${btn('prev', t.back, 'btn-text')}
+    </section>`, () => onGuess(g, 'second', question));
+}
+
+/** Show them what was understood, and make the first guess, before asking for marks. */
 function known() {
+  const g = firstGuess(j.about);
   render(() => {
     const chips = ABOUT.flatMap((a) => [j.about[a.id]].flat().map((id) => {
       if (a.id === 'load') return `${byId[id].icon} ${sub(id).name}`;
@@ -323,37 +376,41 @@ function known() {
       <p class="label">${t.knownLabel}</p>
       <h2>${keep(esc(t.knownTitle(j.name)))}</h2>
       <ul class="chips">${chips.map((c, k) => `<li style="--i:${k}">${c}</li>`).join('')}</ul>
-      <p class="lede">${keep(t.knownText(sub(j.order[0]).name))}</p>
-      ${btn('ask', t.knownGo)}
+      ${guessBox(g, 'first')}
       ${btn('knownBack', t.back, 'btn-text')}
     </section>`;
-  });
+  }, () => onGuess(g, 'first', question));
 }
 
 function resume() {
   const missing = ABOUT.findIndex((a) => !j.about[a.id]?.length);
   if (missing >= 0 || !j.order) about(Math.max(missing, 0));
+  else if (!j.step && !j.guesses?.first) known();
+  else if (j.step === HALF) halfway();
   else question();
 }
 
 // ───────────── 4 Eight subjects, in their order and in their words ─────────────
+const HALF = SUBJECTS.length / 2;
 function question() {
   let locked = false;
   const id = j.order[j.step];
   const wheelAt = SUBJECTS.findIndex((s) => s.id === id);
-  const bridge = bridgeFor({ journeyId: j.id, step: j.step, order: j.order, marks: j.marks }, BRIDGES);
+  const now = asked(id);
+  const bridge = now.why === 'mark' ? { pair: whyLine('mark', j.step), subject: now.from, mark: j.marks[now.from] }
+    : now.why === 'hunch' && j.step > 0 ? { pair: whyLine('hunch', j.step) }
+      : bridgeFor({ journeyId: j.id, step: j.step, order: j.order, marks: j.marks }, BRIDGES);
   render(() => {
     const s = sub(id);
     const mark = j.marks[id];
-    const line = j.step === 4 ? t.halfway
-      : say(bridge.pair).replace('{s}', bridge.subject ? sub(bridge.subject).name : '').replace('{m}', bridge.mark);
+    const line = say(bridge.pair).replace('{s}', bridge.subject ? sub(bridge.subject).name : '').replace('{m}', bridge.mark);
     return `
     <section class="screen question" style="--c:${SUBJECTS[wheelAt].color}">
       <div class="progress"><span class="count">${j.step + 1} / ${SUBJECTS.length}</span><span class="bar"><i style="width:${(j.step / SUBJECTS.length) * 100}%"></i></span></div>
       <div class="live-box">${liveWheel(SUBJECTS, j.marks, id)}</div>
       <p class="bridge">${keep(line)}</p>
       <p class="subject"><span aria-hidden="true">${s.icon}</span> ${s.name}</p>
-      <h2>${keep(say(questionPair(id)))}</h2>
+      <h2>${keep(say(now.q))}</h2>
       <div class="marks" role="group" aria-label="${t.pickMark}">
         ${Array.from({ length: 10 }, (_, i) => `<button type="button" data-mark="${i + 1}" aria-pressed="${mark === i + 1}">${i + 1}</button>`).join('')}
       </div>
@@ -374,9 +431,12 @@ function question() {
       stage.querySelector(`.live [data-s="${id}"]`).setAttribute('d', slicePath(wheelAt, mark));
       const last = j.step === SUBJECTS.length - 1;
       if (last) finish();
-      else j.step += 1;
+      else {
+        j.step += 1;
+        j.order = reorder(j.order, j.step, { about: j.about, marks: marksBefore(j.order, j.step, j.marks), guesses: j.guesses });
+      }
       persistLocal();
-      later(() => (last ? openCard() : question()), 520);
+      later(() => (last ? openCard() : j.step === HALF ? halfway() : question()), 520);
     });
   });
 }
@@ -389,7 +449,7 @@ function finish() {
   toSheet({
     type: 'complete', id: j.id, ...contact(), about: j.about, marks: j.marks,
     total: r.total, focus: r.focus, attempt: j.attempt, source: j.source,
-    questions: j.order.map((id) => `${byId[id].name}: ${questionPair(id)[0]}`).join(' | '), ...outcome(),
+    questions: asksForSheet(), ...outcome(),
   });
 }
 
@@ -409,7 +469,7 @@ function why() {
       <p class="subject"><span aria-hidden="true">${byId[j.focus].icon}</span> ${sub(j.focus).name} <b class="pen">${j.marks[j.focus]}/10</b></p>
       <h2>${keep(t.whyTitle)}</h2>
       <div class="options">
-        ${reasonsFor(j.focus, j.about, REASONS).map((x) => `<button type="button" class="choice" data-why="${x.id}">${keep(say(x.r))}</button>`).join('')}
+        ${likelyReasons(j.focus, j.about, j.guesses, REASONS).map((x) => `<button type="button" class="choice" data-why="${x.id}">${keep(say(x.r))}</button>`).join('')}
       </div>
       ${btn('noWhy', t.whySkip, 'btn-text')}
     </section>`);
@@ -507,10 +567,14 @@ function answer(view, r) {
 function reading() {
   const p = readingFor(j.about, j.marks, j.focus);
   if (!p) return '';
+  const pull = pullFor(j.marks, j.focus);
+  const said = confirmed(j.guesses);
   return `<div class="reading">
     <p class="label">${t.readingLabel}</p>
     <h3>${p.icon} ${t.readingType(p.type)}</h3>
+    ${said.length ? `<p class="said-label">${t.readingSaid}</p>${said.map((x) => `<blockquote>${keep(say(x))}</blockquote>`).join('')}` : ''}
     <dl>
+      ${pull ? `<div><dt>🔗 ${sub(j.focus).name} <b class="pen">${j.marks[j.focus]}/10</b> + ${sub(pull.id).name} <b class="pen">${j.marks[pull.id]}/10</b></dt><dd>${keep(say(pull.line))}</dd></div>` : ''}
       ${p.strong ? `<div><dt>${byId[p.strong].icon} ${t.readingStrong}: ${sub(p.strong).name} <b class="pen">${j.marks[p.strong]}/10</b></dt><dd>${keep(say(p.strongLine))}</dd></div>` : ''}
       <div><dt>⏰ ${t.readingTime}</dt><dd>${keep(say(p.time))}</dd></div>
     </dl>
@@ -788,7 +852,6 @@ const actions = {
   leave: () => { history.replaceState(null, '', BASE); landing(); },
   new: nameScreen,
   resume,
-  ask: () => question(),
   knownBack: () => about(ABOUT.length - 1),
   aboutBack: () => (aboutAt ? about(aboutAt - 1) : nameScreen()),
   noWhy: () => because(''),
