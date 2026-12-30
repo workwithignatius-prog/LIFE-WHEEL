@@ -4,7 +4,7 @@ Give your life marks out of 10 in eight subjects. The lowest one becomes your on
 The questions, their order, the reasons and the promise change with the person's life.
 Made by [@itsigni](https://www.instagram.com/itsigni/).
 
-Live: https://workwithignatius-prog.github.io/LIFE-WHEEL/
+Live: https://lifewheel.itsigni.com/
 
 Plain HTML, CSS and JavaScript. No build step, no AI cost: the result comes from the rules in `public/js/engine.js`.
 
